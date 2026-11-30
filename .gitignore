@@ -15,3 +15,8 @@ __pycache__/
 code/full_library_results_disk_v6/
 code/baseline_results_full/
 code/ditto_geo_results/
+
+# 逐 query 预测集合（单文件 >100 MB，可重跑生成），不进版本库
+code/b_results_v1/query_sets/
+code/b_results_v2/query_sets/
+code/b_baseline_results/query_sets/

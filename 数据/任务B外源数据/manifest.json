@@ -1,0 +1,131 @@
+{
+  "directory": "数据\\任务B外源数据",
+  "task": "B",
+  "assets": {
+    "asset1": {
+      "file": "asset1_poi_coord.csv",
+      "sha256": "b2ef263313a19bef8ead8450a8c5ceb6398fba9ab92d31f06ad81b99cf673a6a",
+      "rows": 56202,
+      "columns": [
+        "表",
+        "记录ID",
+        "名称",
+        "区县",
+        "街道或地址",
+        "查询串",
+        "经度",
+        "纬度",
+        "坐标来源",
+        "level",
+        "adcode",
+        "坐标系",
+        "规范地址",
+        "高德区县",
+        "可信",
+        "不可信原因",
+        "采集时间",
+        "乡镇街道",
+        "行政区划来源",
+        "定位方式",
+        "可信_扩展",
+        "不可信原因_扩展"
+      ],
+      "rows_by_table": {
+        "征收处": 28101,
+        "奥格": 28101
+      },
+      "trusted_by_table": {
+        "征收处": 20708,
+        "奥格": 20708
+      },
+      "trusted_ext_by_table": {
+        "征收处": 25013,
+        "奥格": 25013
+      },
+      "trusted_total": 41416,
+      "trusted_ext_total": 50026,
+      "missing_geocode_records": 16,
+      "review_rows": 14786
+    },
+    "asset2": {
+      "file": "asset2_admin_geo.csv",
+      "sha256": "4a2f1dc75ab428da5cfca7335b5a03dd7a9b9ead540c24ae1556dc4568321758",
+      "rows": 1094,
+      "source": "数据\\任务A外源数据\\asset2_admin_geo.csv",
+      "note": "与任务 A 同一份重庆行政区划表，逐字节复制"
+    },
+    "raw_cache": {
+      "file": "raw_cache_b.zip",
+      "sha256": "61bcd74798de1b963e2f40f7cfea2bb6d9343a4574f207a284026589a03765eb",
+      "jsonl_in_zip": "geocode_b.jsonl",
+      "sample": "geocode_b_sample.jsonl",
+      "sample_sha256": "30b1a2863184ab8e33dd6eb10fd4b4a17ed1d0117b707ddf70260d3a97f20a2c",
+      "cache_items": 27120
+    }
+  },
+  "source": {
+    "workbook": "数据\\B_mission_房屋数据合并表格_修复ID.xlsx",
+    "sha256": "5a783ab35b3970947d1c0f783a393b72632ee0c29afedd1be124d968dd432718",
+    "rows": 28101,
+    "records_side": 56202,
+    "unique_addresses": 27147,
+    "unique_query_tasks": 27120,
+    "coll_id_duplicates": {
+      "800001135": 2
+    },
+    "fetched_at": "2026-11-26T21:12:51+0800"
+  },
+  "geocode": {
+    "endpoint": "https://restapi.amap.com/v3/geocode/geo",
+    "method": "geocode(address, city) -> location/level/adcode/district/formatted_address",
+    "query_forms": {
+      "3": 2894,
+      "4": 14570,
+      "2": 9656
+    },
+    "api_calls_this_run": 27067,
+    "cache_items": 27120,
+    "city_rule": "优先传区县 adcode（与任务 A 一致）；高新区/经开区/缺失值传重庆",
+    "address_rule": "重庆市 + 区县 + (街道) + 地址；地址已带区县则不再重复区县",
+    "interval_seconds": 0.3,
+    "failures": 0,
+    "attempts_total": 27198,
+    "attempts_with_geocode": 27174,
+    "engine_error_attempts": 24,
+    "tasks_with_geocode": 27112
+  },
+  "trust": {
+    "strict_rule": "level in {住宅区,兴趣点,门址,门牌号,单元,商务大厦} + 区县等价 + 重庆 bbox",
+    "extended_rule": "strict + {村庄,乡镇}",
+    "level_counts": {
+      "门牌号": 20812,
+      "门址": 11518,
+      "乡镇": 5392,
+      "住宅区": 5208,
+      "道路": 4470,
+      "兴趣点": 3968,
+      "村庄": 3220,
+      "公交地铁站点": 734,
+      "区县": 456,
+      "未知": 266,
+      "小巷": 138,
+      "(empty)": 16,
+      "道路交叉路口": 4
+    },
+    "untrusted_reason_counts": {
+      "untrusted_level": 14680,
+      "district_mismatch": 96,
+      "missing_geocode": 16,
+      "outside_chongqing_bbox": 2
+    }
+  },
+  "external_used_for_label": false,
+  "external_used_for_candidate": false,
+  "external_used_as_feature": true,
+  "caveats": [
+    "两侧坐标均由同一条房屋地址地理编码得到，坐标是地址的派生量，不是独立业务坐标。",
+    "393 组、1,347 行同址记录共享地址，地理编码坐标相同；POI 距离无法区分同址组内不同房屋。",
+    "做地址遮蔽（rho>0）时必须同时屏蔽本资产坐标，否则会通过坐标泄漏被遮蔽的地址。",
+    "村/组类地址通常只能落到 村庄/乡镇，坐标精度低于门牌号；可信_扩展 列供敏感性分析。"
+  ]
+}

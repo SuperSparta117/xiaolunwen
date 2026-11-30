@@ -122,15 +122,17 @@ class FellegiSunterScorer:
             "type": _binary_level(bool(query.get("type")) and query.get("type") == candidate.get("type"), bool(query.get("type")) and bool(candidate.get("type")), masked),
         }
 
-    def score_query(self, query: Mapping[str, object], candidates: list[Mapping[str, object]], masked_query: bool, masked_candidates: list[bool]) -> np.ndarray:
-        scores = np.empty(len(candidates), dtype=np.float64)
-        for index, candidate in enumerate(candidates):
+    def score_query(self, query: Mapping[str, object], candidates: list[Mapping[str, object]], masked_query: bool, masked_candidates: list[bool], indices: list[int] | None = None) -> np.ndarray:
+        order = range(len(candidates)) if indices is None else list(indices)
+        scores = np.empty(len(order), dtype=np.float64)
+        for position, index in enumerate(order):
+            candidate = candidates[index]
             masked = masked_query or masked_candidates[index]
             vector = self._vector(query, candidate, masked)
             value = self.prior_log_odds
             for field, level in vector.items():
                 value += self.weights.get(field, {}).get(level, 0.0)
-            scores[index] = value
+            scores[position] = value
         return scores
 
 
@@ -186,21 +188,23 @@ class BM25FScorer:
             values = [sum(self.candidate_terms[i].get(field, Counter()).values()) for i in range(len(candidates))]
             self.avg_len_per_field[field] = max(1.0, sum(values) / len(values)) if values else 1.0
 
-    def score_query(self, query: Mapping[str, object], candidates: list[Mapping[str, object]], masked_query: bool, masked_candidates: list[bool]) -> np.ndarray:
+    def score_query(self, query: Mapping[str, object], candidates: list[Mapping[str, object]], masked_query: bool, masked_candidates: list[bool], indices: list[int] | None = None) -> np.ndarray:
         query_terms = {field: Counter(_char_bigrams(text)) for field, text in self._fields(query, masked_query).items()}
-        scores = np.zeros(len(candidates), dtype=np.float64)
-        for index in range(len(candidates)):
+        order = range(len(candidates)) if indices is None else list(indices)
+        scores = np.zeros(len(order), dtype=np.float64)
+        for position, index in enumerate(order):
+            candidate_terms = self.candidate_terms[index]
             total = 0.0
             for field, terms in query_terms.items():
                 if not terms:
                     continue
-                length = sum(self.candidate_terms[index].get(field, Counter()).values()) or 1
+                length = sum(candidate_terms.get(field, Counter()).values()) or 1
                 norm = self.k1 * (1 - self.b + self.b * length / self.avg_len_per_field[field])
                 weighted_tf = 0.0
                 for term, query_tf in terms.items():
-                    tf = self.candidate_terms[index].get(field, Counter()).get(term, 0)
+                    tf = candidate_terms.get(field, Counter()).get(term, 0)
                     if tf:
                         weighted_tf += query_tf * (tf / norm)
                 total += self.field_boosts.get(field, 1.0) * weighted_tf
-            scores[index] = total
+            scores[position] = total
         return scores

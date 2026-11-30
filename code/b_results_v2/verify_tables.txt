@@ -1,0 +1,12 @@
+full_candidate_comparison.csv	rows=20	cols=['rho', 'method', 'model_type', 'threshold_validation', 'query_count', 'candidate_count_per_query']
+b_main_comparison.csv	rows=6	cols=['method', 'rho=0.0', 'rho=0.3', 'rho=0.6', 'rho=1.0']
+b_ablation.csv	rows=5	cols=['method', 'rho=0.0', 'rho=0.3', 'rho=0.6', 'rho=1.0']
+b_full_candidate_comparison_all.csv	rows=40	cols=['rho', 'method', 'model_type', 'threshold_validation', 'query_count', 'candidate_count_per_query']
+query_sets_files=20
+  rho_0.3_E1_remove_admin_center.csv	rows=4175	unique_q=4175
+  rho_0.3_E2_remove_POI.csv	rows=4175	unique_q=4175
+  rho_0.3_E3_remove_structure.csv	rows=4175	unique_q=4175
+  rho_0.3_E4b_全特征关闭.csv	rows=4175	unique_q=4175
+  rho_0.3_Full_Model_+_structure.csv	rows=4175	unique_q=4175
+query_sets_bad_counts=[]
+ablation_methods=['Full Model + structure', 'E1 remove admin center', 'E2 remove POI', 'E3 remove structure', 'E4b 全特征关闭']

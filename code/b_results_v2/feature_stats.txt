@@ -1,0 +1,19 @@
+train_rows=78880 pos=19720 neg=59160
+feature	pos_mean	neg_mean
+name_exact	1.0000	0.0538
+name_similarity	1.0000	0.4950
+area_match	1.0000	1.0000
+street_match	1.0000	0.9207
+coords_available	0.7366	0.7366
+coords_trust_both	0.7366	0.7366
+poi_district_match	0.9997	0.9986
+type_match	0.9720	0.7392
+admin_center_same	1.0000	0.9206
+year_match	0.9990	0.4854
+floors_match	1.0000	0.4242
+manager_match	1.0000	0.6329
+builder_match	0.4352	0.2504
+owner_match	1.0000	0.7851
+status_match	0.9998	0.9959
+neg_name_exact_rows=3185 (5.38%)
+pos_name_exact_rows=19720 (100.00%)

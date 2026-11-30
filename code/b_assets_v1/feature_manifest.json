@@ -1,0 +1,64 @@
+{
+  "task_id": "B",
+  "negative_ratio": 3,
+  "split_seed": 13,
+  "source": {
+    "workbook": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\B_mission_房屋数据合并表格_修复ID.xlsx",
+    "sha256": "5a783ab35b3970947d1c0f783a393b72632ee0c29afedd1be124d968dd432718",
+    "poi": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\任务B外源数据\\asset1_poi_coord.csv",
+    "poi_sha256": "b2ef263313a19bef8ead8450a8c5ceb6398fba9ab92d31f06ad81b99cf673a6a"
+  },
+  "positive_pairs": 28101,
+  "split_files": {
+    "pairs_train.csv": {
+      "rows": 78880,
+      "sha256": "85ac0e5986ca7c341fe53f73e6aed18d00a63d84eb1e93f092a33fec4698d622"
+    },
+    "pairs_validation.csv": {
+      "rows": 16824,
+      "sha256": "d65eaca912ad5a1921fdfa15969b7d433efdaaa94f837bae2a475dc15ef2009c"
+    },
+    "pairs_test.csv": {
+      "rows": 16700,
+      "sha256": "233031bb273a508894fb7f2ef5d37807ce5a68f2903f1050c540f3da4ef1b055"
+    }
+  },
+  "feature_fields": [
+    "query_id",
+    "candidate_id",
+    "label",
+    "split",
+    "provenance",
+    "match_type",
+    "confidence",
+    "name_exact",
+    "name_similarity",
+    "address_similarity",
+    "area_match",
+    "street_match",
+    "coords_available",
+    "coords_trust_both",
+    "poi_distance_m",
+    "poi_distance_lt_100m",
+    "poi_distance_100_300m",
+    "poi_distance_300_1000m",
+    "poi_distance_gt_1000m",
+    "poi_district_match",
+    "type_match",
+    "admin_center_distance_m",
+    "admin_center_same",
+    "year_match",
+    "floors_match",
+    "manager_match",
+    "builder_match",
+    "owner_match",
+    "status_match"
+  ],
+  "feature_policy": {
+    "name_is_address": true,
+    "address_empty": true,
+    "negative_pool": "same area (区县) + same split, ranked by POI distance then name similarity",
+    "poi_distance_only_when_both_coordinates_trusted": true,
+    "same_address_records_same_component": true
+  }
+}

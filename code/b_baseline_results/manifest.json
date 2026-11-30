@@ -1,0 +1,29 @@
+{
+  "task_id": "B",
+  "protocol": "district_block_candidate_pool",
+  "methods": [
+    "ditto"
+  ],
+  "ratios": [
+    0.0,
+    0.3,
+    0.6,
+    1.0
+  ],
+  "seed": 42,
+  "query_counts": {
+    "validation": 4206,
+    "test": 4175
+  },
+  "block_size": {
+    "mean": 1134.08,
+    "min": 74,
+    "max": 2272
+  },
+  "score_normalization": "validation min-max, applied to test",
+  "masking": "entity-level name mask; name is address for B",
+  "caveats": [
+    "B 的 POI 坐标由地址派生；四个基线不使用 POI，符合任务 A 的外部基线口径。",
+    "Ditto 在 B 的 7.9 万训练对上重训，每个 rho 单独训练。"
+  ]
+}

@@ -95,9 +95,10 @@ class BgeM3Scorer:
         texts = [serialize_bge(candidate, masked_candidates[index]) for index, candidate in enumerate(candidates)]
         self.candidate_vectors = self._encode(texts)
 
-    def score_query(self, query, candidates, masked_query: bool, masked_candidates: list[bool]) -> np.ndarray:
+    def score_query(self, query, candidates, masked_query: bool, masked_candidates: list[bool], indices: list[int] | None = None) -> np.ndarray:
         query_vector = self._encode([serialize_bge(query, masked_query)])[0]
-        return (self.candidate_vectors @ query_vector).astype(np.float64)
+        vectors = self.candidate_vectors if indices is None else self.candidate_vectors[list(indices)]
+        return (vectors @ query_vector).astype(np.float64)
 
 
 class DittoScorer:
@@ -185,17 +186,18 @@ class DittoScorer:
         if device == "cuda":
             model.half()
 
-    def score_query(self, query, candidates, masked_query: bool, masked_candidates: list[bool]) -> np.ndarray:
+    def score_query(self, query, candidates, masked_query: bool, masked_candidates: list[bool], indices: list[int] | None = None) -> np.ndarray:
         import torch
 
         tokenizer, model = self._load()
         device = _device()
         left = self._side_ids(tokenizer, serialize_side(query, masked_query))
+        right_ids = self.right_ids if indices is None else [self.right_ids[index] for index in indices]
         batch_size = 64
-        scores = np.zeros(len(candidates), dtype=np.float64)
+        scores = np.zeros(len(right_ids), dtype=np.float64)
         with torch.inference_mode():
-            for start in range(0, len(candidates), batch_size):
-                right_batch = self.right_ids[start:start + batch_size]
+            for start in range(0, len(right_ids), batch_size):
+                right_batch = right_ids[start:start + batch_size]
                 rows = [(left, right, 0.0) for right in right_batch]
                 input_ids, token_type_ids, attention = _assemble_batch(rows, tokenizer.cls_token_id,
                                                                        tokenizer.sep_token_id,
