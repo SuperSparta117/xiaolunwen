@@ -97,6 +97,19 @@ class TestFeatureEncoder(unittest.TestCase):
         self.assertEqual(disabled[-6:], [0.0] * 6)
 
 
+class TestBaselineMasking(unittest.TestCase):
+    def test_fellegi_sunter_masks_only_name(self):
+        from er.baselines_classic import FellegiSunterScorer
+
+        scorer = FellegiSunterScorer()
+        query = {"name": "A小区", "address": "X路1号", "area": "X区", "street": "Y街道", "type": "住宅"}
+        candidate = {"name": "A小区", "address": "X路1号", "area": "X区", "street": "Y街道", "type": "住宅"}
+        vector = scorer._vector(query, candidate, True)
+        self.assertEqual(vector["name"], "masked")
+        for field in ("address", "area", "street", "type"):
+            self.assertNotEqual(vector[field], "masked", field)
+
+
 class TestEvalHelpers(unittest.TestCase):
     def test_mask_is_deterministic(self):
         first = ev.entity_is_masked("q1", 42, 0.5)
@@ -111,6 +124,10 @@ class TestEvalHelpers(unittest.TestCase):
         threshold = ev.threshold_from_histogram(positive, negative)
         self.assertGreater(threshold, 0.2)
         self.assertLessEqual(threshold, 0.9)
+
+    def test_threshold_single_bin_predicts_none(self):
+        positive, negative = ev.histogram_from_scores([0.0, 0.0, 0.0, 0.0], [0, 0, 1, 1], bins=100)
+        self.assertEqual(ev.threshold_from_histogram(positive, negative), float("inf"))
 
     def test_aggregate_predictions(self):
         with tempfile.TemporaryDirectory() as tmp:

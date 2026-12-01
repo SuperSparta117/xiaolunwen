@@ -103,7 +103,7 @@
       "sha256": "4a2f1dc75ab428da5cfca7335b5a03dd7a9b9ead540c24ae1556dc4568321758"
     }
   },
-  "config_sha256": "de662ad2999a6c5058eed556ee9d08b592244b87024e05a27a5908312f06d63b",
+  "config_sha256": "331b6edde4687f03dfaf2e7a5be3466340661aa8321081c3149c309195e99d66",
   "evaluation": {
     "histogram_bins": 20000,
     "query_state": "complete_positive_set_from_gold_row",

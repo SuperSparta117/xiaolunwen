@@ -84,6 +84,11 @@ def threshold_from_histogram(positive: np.ndarray, negative: np.ndarray) -> floa
     total_positive = int(positive.sum())
     if total_positive == 0:
         return 1.0
+    # 所有 validation 分数落在同一个桶时没有可区分的工作点；
+    # 返回 +inf 让 test 一个都不输出，而不是用“全答”刷出 recall=1。
+    occupied = np.flatnonzero(np.asarray(positive) + np.asarray(negative))
+    if occupied.size <= 1:
+        return float("inf")
     cumulative_positive = np.cumsum(positive[::-1])
     cumulative_negative = np.cumsum(negative[::-1])
     denominator = 2 * cumulative_positive + cumulative_negative + total_positive - cumulative_positive

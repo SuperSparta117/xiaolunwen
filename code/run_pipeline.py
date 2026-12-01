@@ -36,12 +36,15 @@ def main() -> None:
     parser.add_argument("--models", default=None, help="comma list of model names (main stage)")
     parser.add_argument("--methods", default=None, help="comma list of baseline keys: fs,bm25f,bge,ditto")
     parser.add_argument("--output-dir", default=None, type=Path, help="override output.dir")
+    parser.add_argument("--baseline-dir", default=None, type=Path, help="override output.baseline_dir")
     parser.add_argument("--seed", default=None, type=int, help="override masking seed")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
     if args.output_dir:
         cfg["output"]["dir"] = str(args.output_dir)
+    if args.baseline_dir:
+        cfg["output"]["baseline_dir"] = str(args.baseline_dir)
     if args.seed is not None:
         cfg["masking"]["seed"] = int(args.seed)
     ratios = _ratios(args.ratios)

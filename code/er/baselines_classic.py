@@ -114,12 +114,14 @@ class FellegiSunterScorer:
         c_addr = normalize_address(candidate.get("address"))
         q_street = street_key(query.get("street"))
         c_street = street_key(candidate.get("street"))
+        # 只遮 name 比较级，与其余基线“只遮名称字段”的口径一致；
+        # address/area/street/type 按各自是否缺失处理，不因实体被遮蔽而记 masked。
         return {
             "name": _name_level(q_name, c_name, masked),
-            "address": _sim_level(q_addr, c_addr, masked),
-            "area": _binary_level(normalize_name(query.get("area")) == normalize_name(candidate.get("area")) and bool(query.get("area")), bool(query.get("area")) and bool(candidate.get("area")), masked),
-            "street": _binary_level(bool(q_street) and q_street == c_street, bool(q_street) and bool(c_street), masked),
-            "type": _binary_level(bool(query.get("type")) and query.get("type") == candidate.get("type"), bool(query.get("type")) and bool(candidate.get("type")), masked),
+            "address": _sim_level(q_addr, c_addr, False),
+            "area": _binary_level(normalize_name(query.get("area")) == normalize_name(candidate.get("area")) and bool(query.get("area")), bool(query.get("area")) and bool(candidate.get("area")), False),
+            "street": _binary_level(bool(q_street) and q_street == c_street, bool(q_street) and bool(c_street), False),
+            "type": _binary_level(bool(query.get("type")) and query.get("type") == candidate.get("type"), bool(query.get("type")) and bool(candidate.get("type")), False),
         }
 
     def score_query(self, query: Mapping[str, object], candidates: list[Mapping[str, object]], masked_query: bool, masked_candidates: list[bool], indices: list[int] | None = None) -> np.ndarray:
