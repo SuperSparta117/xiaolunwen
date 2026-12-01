@@ -251,29 +251,21 @@ def resolve_admin_center(area: object, street: object) -> dict[str, object]:
 
 
 def attach_geo(row: Mapping[str, object], source: str, poi_index: Mapping[tuple[str, str], Mapping[str, object]]) -> dict[str, object]:
+    from .records import apply_admin_resolution, apply_poi_asset
+
     result = dict(row)
     record_id = _text(row.get("id"))
     poi = poi_index.get((source, record_id))
-    if poi:
-        result.update({key: value for key, value in poi.items() if key != "raw"})
-        # 统一记录视图的 street 取权威行政街道：房交 CSV 没有街道列，由逆地理编码的 township 补；
-        # 物业处已有业务 street_name 时不覆盖。
-        if not _text(result.get("street")) and poi.get("township"):
-            result["street"] = poi["township"]
-    else:
-        result.update({"lng": None, "lat": None, "coords_trust": False, "coords_reason": "poi_not_found"})
+    apply_poi_asset(
+        result,
+        poi,
+        street_fallback=True,
+        missing_fields={"lng": None, "lat": None, "coords_trust": False, "coords_reason": "poi_not_found"},
+    )
     # 行政中心解析：物业处只用业务 area+street；房交用高德区县+权威街道（township）。
     admin_area = _text(result.get("poi_district")) if source == "transaction" else ""
     admin = resolve_admin_center(admin_area or _text(result.get("area")), result.get("street"))
-    center = admin["center"]
-    result.update({
-        "admin_lng": center[0] if center else None,
-        "admin_lat": center[1] if center else None,
-        "admin_unit_id": admin["unit_id"],
-        "admin_resolved": bool(center),
-        "admin_resolution_method": admin["method"],
-        "admin_resolution_ambiguous": bool(admin["ambiguous"]),
-    })
+    apply_admin_resolution(result, admin, include_meta=True)
     return result
 
 

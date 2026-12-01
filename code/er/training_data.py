@@ -54,11 +54,15 @@ def build_pair_feature_assets(
     negative_ratio: int = 3,
     seed: int = 42,
     candidate_source: str = "text_only",
+    query_path: Path = A_QUERY_PATH,
+    candidate_path: Path = A_CANDIDATE_PATH,
+    mapping_path: Path = MAPPING_PATH,
+    poi_path: Path = POI_PATH,
 ) -> dict[str, object]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    query_raw = read_sql_sample(A_QUERY_PATH, query_limit or 10_000_000)
-    candidate_raw = read_csv_sample(A_CANDIDATE_PATH, candidate_limit or 10_000_000)
-    with MAPPING_PATH.open("r", encoding="utf-8-sig", newline="") as handle:
+    query_raw = read_sql_sample(query_path, query_limit or 10_000_000)
+    candidate_raw = read_csv_sample(candidate_path, candidate_limit or 10_000_000)
+    with mapping_path.open("r", encoding="utf-8-sig", newline="") as handle:
         mappings = list(csv.DictReader(handle))[:mapping_limit]
     with split_manifest_path.open("r", encoding="utf-8") as handle:
         split_manifest = json.load(handle)
@@ -66,7 +70,7 @@ def build_pair_feature_assets(
     query_splits = split_data["query_splits"]
     candidate_splits = split_data["candidate_splits"]
 
-    poi_index, poi_manifest = load_poi_asset(POI_PATH)
+    poi_index, poi_manifest = load_poi_asset(poi_path)
     queries = [attach_geo(standardize_property(row), "property", poi_index) for row in query_raw]
     candidates = [attach_geo(standardize_transaction(row), "transaction", poi_index) for row in candidate_raw]
     query_by_id = {str(row.get("id", "")): row for row in queries}
@@ -148,7 +152,7 @@ def build_pair_feature_assets(
         row["admin_center_same"] = 0
 
     seed_ids: set[str] = set()
-    regeo_path = POI_PATH.parent / "regeo_fangjiao.jsonl"
+    regeo_path = poi_path.parent / "regeo_fangjiao.jsonl"
     if regeo_path.exists():
         for line in regeo_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
@@ -203,7 +207,7 @@ def build_pair_feature_assets(
     manifest = {
         "task_id": "A", "split_seed": split_seed, "negative_ratio": negative_ratio,
         "candidate_source": candidate_source,
-        "source_hashes": {str(path): _hash(path) for path in (A_QUERY_PATH, A_CANDIDATE_PATH, MAPPING_PATH, POI_PATH, split_manifest_path)},
+        "source_hashes": {str(path): _hash(path) for path in (query_path, candidate_path, mapping_path, poi_path, split_manifest_path)},
         "poi": poi_manifest, "positive_pairs": len(positives),
         "negative_pairs_by_split": dict(negative_counts), "split_files": output_files,
         "feature_fields": FEATURE_FIELDS,

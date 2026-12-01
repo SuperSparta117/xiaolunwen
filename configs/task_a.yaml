@@ -1,0 +1,89 @@
+# Task A: property-office queries -> housing-transaction candidates (full library).
+task: A
+
+data:
+  adapter: task_a
+  assets_dir: code/training_assets_full_v5
+  split_manifest: code/split_manifest_full/split_manifest.json
+  split_seed: 13
+  source:
+    query: 数据/A_物业处_的目标输出数据：小区基础信息数据.sql
+    candidate: 数据/A_房屋交易中心_合并数据.csv
+    mapping: 数据/A_mission_匹配映射_v2.csv
+    poi: 数据/任务A外源数据/asset1_poi_coord.csv
+    admin: 数据/任务A外源数据/asset2_admin_geo.csv
+
+features:
+  schema: base16
+  structure_source: []
+
+assets:
+  split_seeds: [13, 29, 47, 71, 101]
+  split_ratios: [0.7, 0.15, 0.15]
+  split_version: split-v1
+  negative_ratio: 3
+  candidate_source: full
+
+candidates:
+  mode: full
+
+masking:
+  fields: [name_exact, name_similarity]
+  seed: 42
+  ratios: [0.0, 0.3, 0.6, 1.0]
+
+models:
+  - {name: 主字段精确匹配, rule: exact, groups: [text]}
+  - {name: Full Model, groups: all}
+  - {name: E1 remove admin center, groups: [text, admin, type, poi]}
+  - {name: E2 remove POI, groups: [text, admin, type, admin_center]}
+  - {name: E4b 全特征关闭, groups: []}
+
+lightgbm:
+  learning_rate: 0.04
+  num_leaves: 31
+  min_child_samples: 20
+  feature_fraction: 0.9
+  bagging_fraction: 0.9
+  bagging_freq: 1
+  num_boost_round: 300
+  early_stopping: 30
+  num_threads: 1
+
+evaluation:
+  histogram_bins: 20000
+  query_state: complete_positive_set_from_existing_mapping
+  label_caveat: conditional_on_current_mapping_completeness
+  candidate_pool: null
+  candidate_count: constant
+
+baselines:
+  methods: [fs, bm25f, bge, ditto]
+  normalization: minmax
+  model_type: lightgbm
+  ditto:
+    train_limit: null
+    query_limit: null
+
+scoring:
+  mode: matrix
+  cache_dir: .audit_work/full_candidate_cache_v6
+
+output:
+  dir: code/full_library_results_disk_v6
+  baseline_dir: code/baseline_results_full
+  comparison: full_candidate_comparison.csv
+  manifest: full_candidate_manifest.json
+  query_sets: files
+  query_set_pattern: rho_{rho}_{method}_query_sets.csv
+  merged: code/full_library_results_disk_v6/full_candidate_comparison_all.csv
+  merge_order:
+    - Full Model
+    - 主字段精确匹配
+    - Fellegi-Sunter
+    - BM25F
+    - BGE-M3
+    - Ditto (Chinese RoBERTa)
+    - E1 remove admin center
+    - E2 remove POI
+    - E4b 全特征关闭

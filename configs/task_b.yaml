@@ -1,0 +1,74 @@
+# Task B: expropriation -> Auge rows (same-row gold, district-blocked pool).
+task: B
+
+data:
+  adapter: task_b
+  assets_dir: code/b_assets_v1
+  split_manifest: code/b_assets_v1/split_manifest.json
+  split_seed: 13
+  source:
+    workbook: 数据/B_mission_房屋数据合并表格_修复ID.xlsx
+    poi: 数据/任务B外源数据/asset1_poi_coord.csv
+    admin: 数据/任务B外源数据/asset2_admin_geo.csv
+
+features:
+  schema: base22
+  structure_source: [year, floors, manager, builder, owner, status]
+
+assets:
+  split_ratios: [0.7, 0.15, 0.15]
+  negative_ratio: 3
+
+candidates:
+  mode: district
+
+masking:
+  fields: [name_exact, name_similarity]
+  seed: 42
+  ratios: [0.0, 0.3, 0.6, 1.0]
+
+models:
+  - {name: Full Model + structure, groups: all}
+  - {name: 主字段精确匹配, rule: exact, groups: [text]}
+  - {name: E1 remove admin center, groups: [text, admin, type, poi, structure]}
+  - {name: E2 remove POI, groups: [text, admin, type, admin_center, structure]}
+  - {name: E3 remove structure, groups: [text, admin, type, poi, admin_center]}
+  - {name: E4b 全特征关闭, groups: []}
+
+lightgbm:
+  learning_rate: 0.04
+  num_leaves: 31
+  min_child_samples: 20
+  feature_fraction: 0.9
+  bagging_fraction: 0.9
+  bagging_freq: 1
+  num_boost_round: 300
+  early_stopping: 30
+  num_threads: 1
+
+evaluation:
+  histogram_bins: 20000
+  query_state: complete_positive_set_from_gold_row
+  label_caveat: gold_is_1to1_row_pair; non-gold candidates in same district treated as negatives
+  candidate_pool: district_block
+  candidate_count: mean
+
+baselines:
+  methods: [fs, bm25f, bge, ditto]
+  normalization: minmax
+  model_type: baseline
+  ditto:
+    train_limit: 8454
+    query_limit: 500
+
+scoring:
+  mode: matrix
+  cache_dir: .audit_work/baseline_cache
+
+output:
+  dir: code/b_results_v2
+  baseline_dir: code/b_baseline_results
+  comparison: full_candidate_comparison.csv
+  manifest: manifest.json
+  query_sets: dir
+  query_set_pattern: rho_{rho}_{method}.csv

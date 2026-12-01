@@ -8,13 +8,9 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, Mapping
 
-FEATURES = [
-    "name_exact", "name_similarity", "address_similarity", "area_match", "street_match",
-    "coords_available", "coords_trust_both", "poi_distance_m", "poi_distance_lt_100m",
-    "poi_distance_100_300m", "poi_distance_300_1000m", "poi_distance_gt_1000m",
-    "poi_district_match", "type_match",
-    "admin_center_distance_m", "admin_center_same",
-]
+from .features import BASE_FEATURES
+
+FEATURES = list(BASE_FEATURES)
 
 
 def _float(value: object) -> float:

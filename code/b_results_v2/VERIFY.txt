@@ -1,12 +1,10 @@
 b_assets pairs train/val/test = 78880/16824/16700
-v1 full rows=20
 v2 full rows=20
 baseline rows=16
 main rows=6
 main_missing_cells=[]
 ablation rows=5
-a_config rows=4
-all rows=44 model_types=['baseline', 'lightgbm', 'rule']
+all rows=40 model_types=['baseline', 'lightgbm', 'rule']
 v2 query_sets=20
 baseline query_sets=16
 v2 qs counts=[4175]

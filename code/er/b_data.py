@@ -30,6 +30,7 @@ import er.geo_asset as ga  # noqa: E402
 from er.features import pair_features  # noqa: E402
 from er.geo import as_point, haversine_m  # noqa: E402
 from er.normalize import normalize_address, normalize_name, similarity, street_key, tokens  # noqa: E402
+from er.records import apply_admin_resolution, apply_poi_asset  # noqa: E402
 from er.split import UnionFind, _allocate_components  # noqa: E402
 from er.training_data import FEATURE_FIELDS  # noqa: E402
 
@@ -187,27 +188,13 @@ def build_records(rows: list[dict[str, str]]) -> tuple[dict[str, dict], list[dic
     def enrich(record: dict, table: str, record_id: str) -> dict:
         nonlocal missing_poi
         asset = poi.get((table, record_id))
-        if asset is None:
+        if not apply_poi_asset(record, asset, street_fallback=False):
             missing_poi += 1
-            record.update({"lng": None, "lat": None, "coords_trust": False, "poi_district": "", "poi_level": ""})
-        else:
-            try:
-                record["lng"] = float(asset["经度"]) if _text(asset.get("经度")) else None
-                record["lat"] = float(asset["纬度"]) if _text(asset.get("纬度")) else None
-            except (TypeError, ValueError):
-                record["lng"] = record["lat"] = None
-            record["coords_trust"] = _text(asset.get("可信")) == "True"
-            record["poi_district"] = _text(asset.get("高德区县"))
-            record["poi_level"] = _text(asset.get("level"))
         area, street = _text(record.get("area")), _text(record.get("street"))
         canonical, admin = _canonical_admin(area, street, admin_cache)
         record["street"] = canonical or street
         record["raw_street"] = street
-        center = admin.get("center")
-        record["admin_lng"] = center[0] if center else None
-        record["admin_lat"] = center[1] if center else None
-        record["admin_unit_id"] = admin.get("unit_id")
-        record["admin_resolved"] = bool(center)
+        apply_admin_resolution(record, admin, include_meta=False)
         return record
 
     for row in rows:
@@ -245,7 +232,8 @@ def build_records(rows: list[dict[str, str]]) -> tuple[dict[str, dict], list[dic
     return queries, candidates, gold, stats
 
 
-def build_split(queries: dict[str, dict], candidates: list[dict], gold: dict[str, str], output_dir: Path, seed: int = 13) -> dict[str, object]:
+def build_split(queries: dict[str, dict], candidates: list[dict], gold: dict[str, str], output_dir: Path, seed: int = 13,
+                ratios: tuple[float, float, float] = (0.7, 0.15, 0.15)) -> dict[str, object]:
     output_dir.mkdir(parents=True, exist_ok=True)
     uf = UnionFind()
     for query_id in queries:
@@ -262,13 +250,13 @@ def build_split(queries: dict[str, dict], candidates: list[dict], gold: dict[str
     component_ids = {root: f"component-{index:06d}" for index, root in enumerate(sorted(component_nodes), start=1)}
     query_component = {node[2:]: component_ids[uf.find(node)] for node in uf.parent if node.startswith("q:")}
     candidate_component = {node[2:]: component_ids[uf.find(node)] for node in uf.parent if node.startswith("c:")}
-    assignment = _allocate_components(list(component_ids.values()), seed, (0.7, 0.15, 0.15))
+    assignment = _allocate_components(list(component_ids.values()), seed, ratios)
     query_splits = {query_id: assignment[component] for query_id, component in query_component.items()}
     candidate_splits = {candidate_id: assignment[component] for candidate_id, component in candidate_component.items()}
 
     manifest = {
         "task_id": "B", "split_version": "b-split-v1", "seed": seed,
-        "ratios": {"train": 0.7, "validation": 0.15, "test": 0.15},
+        "ratios": {"train": ratios[0], "validation": ratios[1], "test": ratios[2]},
         "counts": {
             "components": len(component_ids),
             "queries": len(query_splits),

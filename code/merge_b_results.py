@@ -13,10 +13,11 @@ try:
 except Exception:
     pass
 
-from run_b_full_experiment import SUMMARY_FIELDS  # noqa: E402
+from er.eval import summary_fields  # noqa: E402
+
+SUMMARY_FIELDS = summary_fields(candidate_pool=True)
 FULL = ROOT / "code" / "b_results_v2" / "full_candidate_comparison.csv"
 BASE = ROOT / "code" / "b_baseline_results" / "baseline_comparison.csv"
-A_CONFIG = ROOT / "code" / "b_results_v1" / "full_candidate_comparison.csv"
 OUT = ROOT / "code" / "b_results_v2"
 RATIOS = (0.0, 0.3, 0.6, 1.0)
 
@@ -56,8 +57,7 @@ def table(title: str, methods: list[str], data: dict[tuple[str, float], dict[str
 def main() -> None:
     full = index(read(FULL))
     base = index(read(BASE))
-    a_config = index(read(A_CONFIG))
-    data = {**a_config, **full, **base}
+    data = {**full, **base}
     for (method, _rho), row in data.items():
         if method == "主字段精确匹配":
             row["model_type"] = "rule"
@@ -97,14 +97,6 @@ def main() -> None:
         "",
     ]
 
-    if a_config:
-        sections.extend([
-            "### 附录：严格任务 A 16 维配置（不含结构特征，仅作口径对照）",
-            "",
-            table("A 配置对照", ["Full Model", "E1 remove admin center", "E2 remove POI", "E4b 全特征关闭"], a_config),
-            "",
-        ])
-
     sections.extend([
         "## 口径与限制",
         "",
@@ -130,9 +122,9 @@ def main() -> None:
     (OUT / "b_tables.md").write_text(markdown, encoding="utf-8")
     print(markdown)
 
-    # 全量 comparison（所有方法 × rho，含 A 配置附录），便于二次排版
+    # 全量 comparison（所有方法 × rho），便于二次排版
     all_methods = main_methods + ["E3 remove structure", "E4b 全特征关闭",
-                                  "Full Model", "E1 remove admin center", "E2 remove POI"]
+                                  "E1 remove admin center", "E2 remove POI"]
     seen = set()
     with (OUT / "b_full_candidate_comparison_all.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=SUMMARY_FIELDS, extrasaction="ignore")
@@ -153,13 +145,6 @@ def main() -> None:
             writer.writerow(["method"] + [f"rho={rho}" for rho in RATIOS])
             for method in methods:
                 writer.writerow([method] + [cell(data.get((method, rho))) for rho in RATIOS])
-
-    # 严格 A 16 维配置的消融单独落盘，避免与 22 维 E1/E2/E4b 同名覆盖
-    with (OUT / "b_a_config_ablation.csv").open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["method"] + [f"rho={rho}" for rho in RATIOS])
-        for method in ("Full Model", "E1 remove admin center", "E2 remove POI", "E4b 全特征关闭"):
-            writer.writerow([method] + [cell(a_config.get((method, rho))) for rho in RATIOS])
 
 
 if __name__ == "__main__":

@@ -312,27 +312,268 @@ py code/build_pair_features.py \
 | 验证集 `pairs_validation.csv` | 16,824 行 | 正例 4,206 + 负例 12,618；同址簇 4,072；选阈值 |
 | 测试集 `pairs_test.csv` | 16,700 行 | 正例 4,175 + 负例 12,525；同址簇 4,072；只汇报 |
 | **合计** | **112,404 行** | 正例 28,101 + 负例 84,303；正例合计等于 §2.2.3 的金标准 28,101 |
-| 特征维度 | 22 维 | 源表 16 个维度 + 6 个计算维度（计算维度同 A：`poi_distance_m`、`poi_distance_lt_100m`、`poi_distance_100_300m`、`poi_distance_300_1000m`、`poi_distance_gt_1000m`、`admin_center_distance_m`；16 维版见 §6.6） |
+| 特征维度 | 22 维 | 源表 16 个维度 + 6 个计算维度（计算维度同 A：`poi_distance_m`、`poi_distance_lt_100m`、`poi_distance_100_300m`、`poi_distance_300_1000m`、`poi_distance_gt_1000m`、`admin_center_distance_m`） |
 | 文件列数 | 29 列 | 7 个元数据列 + 22 维特征 |
 | `feature_manifest.json` | — | 只记 29 列字段白名单、工作簿与 POI 资产及三份 pairs 的 SHA-256、负例政策、`split_seed=13`、`negative_ratio=3`；不存向量 |
 
-两套资产口径：负例按 `--negative-ratio 3`（3 × gold 数）构造并按 query 去重；A 的个别 query 因同 split 候选池不足略少于 3 倍（训练 6,340 / 6,342、验证 1,336 / 1,356、测试 1,375 / 1,380），B 恰为 1:3（59,160 / 12,618 / 12,525 均为正例的 3 倍）。特征向量没有单独文件，就是三份 CSV 的后 16 / 22 列；两份 `feature_manifest.json` 只记列白名单、指纹和负例政策，不存向量。三份 pairs 与 manifest 是 §3.1–§3.2 / §6.7 正式实验的输入；一旦重建即视为新数据版本，必须重新记录指纹。
+两套资产口径：负例按 `--negative-ratio 3`（3 × gold 数）构造并按 query 去重；A 的个别 query 因同 split 候选池不足略少于 3 倍（训练 6,340 / 6,342、验证 1,336 / 1,356、测试 1,375 / 1,380），B 恰为 1:3（59,160 / 12,618 / 12,525 均为正例的 3 倍）。特征向量没有单独文件，就是三份 CSV 的后 16 / 22 列；两份 `feature_manifest.json` 只记列白名单、指纹和负例政策，不存向量。三份 pairs 与 manifest 是 §4.1–§4.2 / §7.6 正式实验的输入；一旦重建即视为新数据版本，必须重新记录指纹。
 
-## 3 方法方案
+## 3 通用适配器
 
-### 3.1 命令一：四档遮蔽跑主实验
+A/B 的代码边界按“数据制备 → 方法”切开：
 
-```text
-py code/run_full_library_experiment.py \
-  --data-dir code/training_assets_full_v5 \
-  --cache-dir .audit_work/full_candidate_cache_v6 \
-  --output-dir code/full_library_results_disk_v6 \
-  --mask-ratios 0,0.3,0.6,1.0 \
-  --seed 42 \
-  --split-seed 13
+- **划分之前（数据制备）允许不同**：数据源、记录视图、金标准、候选池、负例采样、split 单位、B 的 6 个结构字段、POI 来源。这些由 `er/tasks.py` 的任务适配器和 `configs/*.yaml` 的 `data` / `assets` 段表达，不是方法差异。新增任务只需要新增 adapter 和 YAML。
+- **划分之后（pairs_train/validation/test 与 feature_manifest 冻结起）必须相同**：`er/features.py` 编码 → `er/runner.py` 训练/打分 → `er/eval.py` 阈值与集合指标。A/B 没有 `if task ==` 分支，差异只剩 YAML 参数和输入文件。
+
+| 项 | 任务 A | 任务 B | 载体 |
+|---|---|---|---|
+| 入口 | `run_pipeline.py --config configs/task_a.yaml` | `--config configs/task_b.yaml` | 同一脚本 |
+| 特征编码 | `er/features.py`：`pair_features` / `encode_row` / `encode_pair` | 同左 | 同一实现 |
+| schema | 16 维 | 22 维（16 + 6 结构） | `features.schema` |
+| 候选池模式 | full | district | `candidates.mode` |
+| 遮蔽 | 小区名两列置零 | 房屋地址文本置空（同名两列） | `masking` + 数据 |
+| 模型 | 规则 + Full/E1/E2/E4b | 规则 + Full+structure/E1/E2/E3/E4b | `models` |
+| 基线 | FS/BM25F/BGE/Ditto，Ditto 全 query | 同四个；Ditto 8,454 训练对 + 500/500 query | `baselines` |
+| 阈值/指标 | 20,000 桶直方图、micro/macro、覆盖率、误拒率 | 同左 | `er/eval.py` |
+| 评估元数据 | query_state / label_caveat / candidate_pool | 不同取值 | `evaluation` |
+| 输出 | `code/full_library_results_disk_v6/` | `code/b_results_v2/`、`code/b_baseline_results/` | `output` |
+
+### 3.1 YAML 如何驱动一次运行
+
+`run_pipeline.py` 只做四件事：读 YAML、构造 `TaskData`、按 `--stages` 调度、合并结果。`er.pipeline_config.load_config` 的处理顺序是：
+
+1. 读 `configs/*.yaml`，与 `DEFAULT_CONFIG` 深度合并，YAML 只写与默认值不同的项；
+2. 相对路径统一按仓库根目录解析，`data.source` 中的每个文件转成绝对路径；
+3. 校验 `task`、`features.schema`（base16/base22）、`masking.fields ⊆ schema`、`models` 非空；`groups: all` 展开后与 schema 取交集（A 的 Full Model 因此不会包含 structure 组）；
+4. 应用命令行覆盖（`--ratios`、`--models`、`--methods`、`--output-dir`、`--seed`），再由 `--stages` 决定执行哪些阶段。
+
+| YAML 段 | 读取方 | 作用 |
+|---|---|---|
+| `task` / `data` | `pipeline_config` + `tasks.load_task` | 选 adapter、源文件、split manifest/seed、字段映射 |
+| `assets` | `assets.build_assets` | `--stages assets` 重建 split/pairs：split 比例、seeds、负例倍率、candidate_source |
+| `features` | `tasks.py` + `runner.py` | `schema` 决定 16/22 维；结构字段固定为 6 个 `*_match`，`structure_source` 仅作来源记录 |
+| `candidates.mode` | `tasks.py` + `runner.pool_indices` | full / district，决定每个 query 的候选下标 |
+| `masking` | `runner.mask_rows` + `eval.mask_flags` | 遮蔽字段、seed、rho 列表 |
+| `models` | `runner._train_model` | 每个配置的特征组；`rule: exact` 只取 name_exact |
+| `lightgbm` | `runner._train_model` | 超参、轮数、早停、线程数 |
+| `evaluation` | `runner` + `eval.aggregate_predictions` | 直方图桶数、query_state、label_caveat、candidate_pool 列、候选数口径 |
+| `baselines` | `runner.run_baselines` | 方法清单、归一化方式、Ditto 训练/query 预算 |
+| `scoring` | 预留 | 当前统一内存矩阵；`cache_dir` / `batch_size` 暂未参与计算 |
+| `output` | `run_pipeline` / `runner` | 结果目录、comparison/manifest 文件名、query-set 命名、merge 输出 |
+
+从 A 切到 B 时，方法链上最关键的三个键如下（`models` 另多一个 E3 / Full+structure 配置，`evaluation` 提供评估元数据）：
+
+```yaml
+features:   {schema: base22}          # 追加固定的 6 个结构字段
+candidates: {mode: district}           # 全库 -> 区县阻断
+baselines:  {ditto: {train_limit: 8454, query_limit: 500}}
 ```
 
-参数含义如下：`--data-dir` 指向 §2.3.3 生成的训练/validation/test pair 资产；`--cache-dir` 指向可恢复的磁盘 score cache；`--output-dir` 保存最终比较表和 query 集合；`--mask-ratios` 依次运行不遮蔽、遮蔽 30%、60% 和 100%；`--seed 42` 固定实体级名称遮蔽；`--split-seed 13` 选择 §2.3.2 产出的 split。
+`masking.fields` 在 A/B 完全一样（都是 `name_exact`/`name_similarity` 两列），差别只是 B 的 `name` 本身就是房屋地址；`task` / `data` / `evaluation` / `output` 分别负责 adapter、评估元数据和产物路径。
+
+### 3.2 适配器如何接入
+
+`er/tasks.py` 的契约是 `TaskData`，它只承载“输入”和“候选池”：
+
+| 字段 / 方法 | 含义 |
+|---|---|
+| `queries` / `candidates` | 标准化后的记录（`name`/`area`/`street`/`address`/`type`/坐标/POI/行政中心等） |
+| `gold` | `query_id -> {candidate_id}`；A 来自 mapping，B 来自同行 1:1 |
+| `validation_ids` / `test_ids` | 由 split manifest 与 gold 过滤后的评估 query |
+| `schema` / `mask_fields` / `candidate_mode` | 从 YAML 落到该任务的 16/22 维、遮蔽列、full/district |
+| `block_indices` | district 模式下每个 query 的候选下标；full 模式为 `None` |
+| `views()` | 预归一化的 `RecordView` 缓存，供 `encode_pair` 使用 |
+| `pool_indices()` / `pool_candidates()` / `pool_size()` | runner 取候选的唯一入口 |
+
+`load_task(cfg)` 按 `data.adapter` 分派：
+
+- `task_a`：SQL/CSV → `standardize_*` + `attach_geo` → mapping gold → split manifest → 全库池；
+- `task_b`：xlsx → `build_records` → 同行 gold → split manifest → 区县块 `block_indices`。
+
+适配器**不实现**特征、模型、阈值和指标——这些在 `er/features.py` / `er/runner.py` / `er/eval.py`，所有任务共用。新增任务 C 的完整配置见 §3.3。
+
+### 3.3 新增任务 C：要配置什么
+在适配之前，必须先有这份“划分好的向量数据集”。YAML 和适配器只是“描述它、读它”。
+
+#### 3.3.1 `configs/task_c.yaml` 
+
+```yaml
+task: C
+
+data:
+  adapter: task_c
+  assets_dir: code/c_assets_v1
+  split_manifest: code/c_assets_v1/split_manifest.json
+  split_seed: 13
+  source:
+    records: 数据/C_源表.xlsx
+    mapping: 数据/C_金标准.csv
+    poi: 数据/任务C外源数据/asset1_poi_coord.csv
+    admin: 数据/任务C外源数据/asset2_admin_geo.csv
+
+assets:
+  split_seeds: [13]
+  split_ratios: [0.7, 0.15, 0.15]
+  negative_ratio: 3
+  candidate_source: full
+
+features:
+  schema: base16
+  structure_source: []
+
+candidates:
+  mode: full
+
+masking:
+  fields: [name_exact, name_similarity]
+  seed: 42
+  ratios: [0.0, 0.3, 0.6, 1.0]
+
+models:
+  - {name: Full Model, groups: all}
+  - {name: 主字段精确匹配, rule: exact, groups: [text]}
+  - {name: E1 remove admin center, groups: [text, admin, type, poi]}
+  - {name: E2 remove POI, groups: [text, admin, type, admin_center]}
+  - {name: E4b 全特征关闭, groups: []}
+
+lightgbm:
+  learning_rate: 0.04
+  num_leaves: 31
+  min_child_samples: 20
+  feature_fraction: 0.9
+  bagging_fraction: 0.9
+  bagging_freq: 1
+  num_boost_round: 300
+  early_stopping: 30
+  num_threads: 1
+
+evaluation:
+  histogram_bins: 20000
+  query_state: complete_positive_set_from_gold_row
+  label_caveat: non-gold candidates in the same pool are treated as negatives
+  candidate_pool: full_library
+  candidate_count: constant
+
+baselines:
+  methods: [fs, bm25f, bge, ditto]
+  normalization: minmax
+  model_type: baseline
+  ditto: {train_limit: 8454, query_limit: 500}
+
+output:
+  dir: code/c_results_v1
+  baseline_dir: code/c_baseline_results
+  comparison: full_candidate_comparison.csv
+  manifest: manifest.json
+  query_sets: dir
+  query_set_pattern: rho_{rho}_{method}.csv
+  merged: code/c_results_v1/full_candidate_comparison_all.csv
+```
+
+配置约束：
+
+- `masking.fields` 必须是 `features.schema` 的子集；
+- `models[].groups` 只能引用 schema 里的组，`groups: all` 自动展开；
+- `candidates.mode: full` 不需要 `block_indices`，`district` 必须由 adapter 提供；
+- `evaluation.candidate_count`：全库用 `constant`，区县块用 `mean`；
+- `output.merged` 只有 A 需要；B/C 若用专用报表，留空并由自己的 merge 脚本生成。
+
+#### 3.3.2 适配器 `er/tasks.py::load_task_c`
+
+返回 `TaskData`，只做四件事：
+
+| 要做 | 对 C 的要求 |
+|---|---|
+| 读记录 | 从 `cfg["data"]["source"]` 读 C 的源表，统一成 `id` / `name` / `address` / `area` / `street` / `type` + 坐标、POI、行政中心字段；可用 `er/records.py` 补全 |
+| 金标准 | 构造 `gold: qid -> {cid}`；1:1、mapping、多对多都可以，runner 只消费集合 |
+| split | 读 `cfg["data"]["split_manifest"]`，取 `split_seed` 对应的 query/candidate split；`validation_ids` / `test_ids` 由 gold 过滤 |
+| 候选池 | full 模式返回 `None`；district 模式构造 `block_indices: qid -> [候选全局下标]` |
+
+```python
+def load_task_c(cfg) -> TaskData:
+    source = cfg["data"]["source"]
+    queries, candidates = read_and_standardize_c(source["records"])
+    gold = read_gold(source["mapping"])
+    split = read_split_manifest(cfg["data"]["split_manifest"], cfg["data"]["split_seed"])
+    validation_ids = [qid for qid in split["validation"] if qid in gold]
+    test_ids = [qid for qid in split["test"] if qid in gold]
+    return TaskData(
+        task_id="C",
+        queries=queries,
+        candidates=candidates,
+        gold=gold,
+        validation_ids=validation_ids,
+        test_ids=test_ids,
+        query_splits=split["query_splits"],
+        schema=SCHEMA_16,  # 或 SCHEMA_22 / SCHEMA_C
+        mask_fields=tuple(cfg["masking"]["fields"]),
+        candidate_mode=cfg["candidates"]["mode"],
+        block_indices=build_blocks_c(queries, candidates) if cfg["candidates"]["mode"] == "district" else None,
+        stats={...},
+    )
+```
+
+注册两行：
+
+```python
+# er/tasks.py
+if adapter == "task_c":
+    return load_task_c(cfg)
+
+# er/pipeline_config.py
+if cfg["task"] not in {"A", "B", "C"}:
+    raise ValueError(f"unsupported task: {cfg['task']!r}")
+```
+
+适配器不写特征、模型、阈值、指标；这些全部复用。
+
+#### 3.3.3 按需扩展（只有 C 与 A/B 不同时才做）
+
+| 情况 | 要改的文件 | 说明 |
+|---|---|---|
+| C 复用 16/22 维字段 | 无 | `features.schema: base16/base22` 直接可用 |
+| C 有新的源表字段 | `er/features.py` + `er/pipeline_config.py` | 新增 `SCHEMA_C`、`FIELD_GROUP`、`encode_row` 映射；schema 白名单加 `baseC` |
+| C 需要自己的 split/pairs | `er/assets.py` | 加 `build_task_c_assets(cfg)` 分支；或在外部生成后把 `data.assets_dir` 指过去 |
+| C 需要自己的报表 | 新脚本或 `merge_comparisons` | 方法链之外，不影响实验结果 |
+
+`pairs_*` 的列契约不变：7 个元数据列 + schema 的特征列；同时要有 `feature_manifest.json`。
+
+#### 3.3.4 运行与验收
+
+```text
+py code/run_pipeline.py --config configs/task_c.yaml --stages assets
+py code/run_pipeline.py --config configs/task_c.yaml --stages main
+py code/run_pipeline.py --config configs/task_c.yaml --stages baselines
+py code/run_pipeline.py --config configs/task_c.yaml --stages merge
+```
+
+验收四项：
+
+1. `load_config` 通过（schema、masking、models 校验）；
+2. `--stages main` 打印 `validation=(N, d) test=(M, d)`，d 与 schema 一致；
+3. 用第一个 rho 的阈值和 query set 与手算/旧实现对照；
+4. 在 `code/tests/test_pipeline.py` 加一条 config 加载与编码器等价测试。
+
+`run_pipeline.py` / `er/runner.py` / `er/eval.py` 不需要改。
+
+### 3.4 划分后的不变量
+
+- 输入契约是 `pairs_train/validation/test.csv` + `feature_manifest.json`（7 个元数据列 + 16/22 个特征列）；
+- `er/runner.py` 只通过 `TaskData` 的 `queries` / `candidates` / `gold` / `validation_ids` / `test_ids` / `pool_indices` / `views` 取数据，不读任务名，也没有 `if task == "A/B"`；
+- 因此划分后新增任务不需要改 `runner.py` / `eval.py`；只改 `data` 段、adapter，以及 adapter 注册和 `task` 校验各一行。只有 C 引入新特征字段时才改 `features.py` 增加 schema（特征定义属于输入契约）。
+
+
+## 4 方法方案
+
+任务 A/B 共用同一套代码：`er/runner.py` 负责编码、训练、阈值与集合聚合，`er/tasks.py` 只负责输入适配（记录、gold、split、候选池）。全部参数收敛到 `configs/task_a.yaml`、`configs/task_b.yaml` 的 `task` / `data` / `assets` / `features` / `candidates` / `masking` / `models` / `lightgbm` / `evaluation` / `baselines` / `scoring` / `output` 段；运行只切换配置文件和 `--stages assets|main|baselines|merge`，旧入口脚本保留为薄包装。`assets` 段显式控制 split 比例、seed、负例倍率等资产重建参数，`--stages assets` 为显式重建（不包含在 `all` 里）。
+
+### 4.1 命令一：四档遮蔽跑主实验
+
+```text
+py code/run_pipeline.py --config configs/task_a.yaml --stages main
+```
+
+任务 A 的全部参数都在 `configs/task_a.yaml`：数据源与字段映射、`split_manifest`/`split_seed`、特征 schema、候选池模式、遮蔽比例与 seed、5 个模型配置、LightGBM 参数、阈值分桶和输出目录。命令行只保留 `--models`、`--ratios`、`--seed` 等临时覆盖项；旧的 `--data-dir`、`--mask-ratios` 入口仍可用（`run_full_library_experiment.py` 已是薄包装）。
 
 用 pairs_train.csv 训练、用 pairs_validation.csv 定阈值，然后让 432 个物理实体的 test query 各自对全部 3,260 个候选打分，按阈值切成预测集合，最后算指标；rho = 0 / 0.3 / 0.6 / 1.0 四档 × 5 个配置，共 20 次独立运行。
 
@@ -345,7 +586,7 @@ py code/run_full_library_experiment.py \
 | 1 | 主字段精确匹配 | 规则 | 只取 name_exact（0/1）当分数 |
 | 2 | **Full Model** | 学习 | 文本 + POI + 行政一致性 + 两维行政中心 |
 | 3 | E1 remove admin center | 学习 | Full Model 去掉两维行政中心 |
-| 4 | E2 remove POI | 学习 | Full Model 去掉 POI 距离/分档/高德区县匹配，保留行政中心 |
+| 4 | E2 remove POI | 学习 | Full Model 去掉整个 POI 组（坐标可用/可信、距离/分档、高德区县匹配），保留行政中心 |
 | 5 | E4b 全特征关闭 | 学习 | 文本/POI/行政/行政中心全关，16 维全 0（退化对照） |
 
 四个外部基线（Fellegi-Sunter、BM25F、BGE-M3、Ditto）由命令二单独运行，使用同一批候选、同一 split、同一遮蔽标记和同一 validation 阈值选择。
@@ -368,21 +609,18 @@ code/full_library_results_disk_v6/
 
 `full_candidate_comparison.csv` 用于主对比和消融表；`rho_0.6_Full_Model_query_sets.csv` 这类文件用于逐 query 错误分析；`full_candidate_manifest.json` 用于核对 query 数、candidate 数、rho、seed、split seed、POI 哈希和 `data_fingerprint`。这里的四档完整库结果是 `fixed_pool` 排序诊断，候选池固定为全量 3,260 条，因此不能代替名称遮蔽后重新生成名称召回索引的 `end_to_end` 候选召回实验。`unknown` query 仍不等于 `confirmed_empty`，所以这些文件也不能单独证明严格业务拒识率。
 
-### 3.2 命令二：运行外部基线
+### 4.2 命令二：运行外部基线
 
 ```text
-py code/run_baselines_full.py \
-  --data-dir code/training_assets_full_v5 \
-  --output-dir code/baseline_results_full \
-  --cache-dir .audit_work/baseline_cache \
-  --methods fs,bm25f,bge,ditto \
-  --ratios 0,0.3,0.6,1.0
+py code/run_pipeline.py --config configs/task_a.yaml --stages baselines
 ```
-四个基线与 §3.1 共用同一候选库、split、遮蔽比例和 validation 阈值（20,000 桶），差别只在输入表示、模型与是否使用外源地理证据；BGE-M3 不训练、只对遮蔽文本重新编码，Ditto 每个 rho 用同一遮蔽训练集微调。把 POI/行政地理证据加入 Ditto 输入的重训版见 §5。
+
+四个基线的方法清单、Ditto 预算、归一化方式和输出目录同样在 `configs/task_a.yaml` 的 `baselines` 段；`--stages all` 会依次跑主实验、基线和合并。
+四个基线与 §4.1 共用同一候选库、split、遮蔽比例和 validation 阈值（20,000 桶），差别只在输入表示、模型与是否使用外源地理证据；BGE-M3 不训练、只对遮蔽文本重新编码，Ditto 每个 rho 用同一遮蔽训练集微调。把 POI/行政地理证据加入 Ditto 输入的重训版见 §6。
 
 | 方法 | 输入表示 | 模型 / 打分 | 训练 | POI / 行政证据 | 遮蔽处理 |
 |---|---|---|---|---|---|
-| **§3.1 Full Model** | 16 维数值特征（文本 / POI / 行政 / 行政中心） | LightGBM 概率 | 每个 rho 重训 | 用：POI 距离、分档、高德区县、行政中心 | 置零 `name_exact`、`name_similarity` 两列 |
+| **§4.1 Full Model** | 16 维数值特征（文本 / POI / 行政 / 行政中心） | LightGBM 概率 | 每个 rho 重训 | 用：POI 距离、分档、高德区县、行政中心 | 置零 `name_exact`、`name_similarity` 两列 |
 | Fellegi-Sunter | 名称/地址（字符二元组相似度分级）、区县、街道、类型 | 比较字段概率 → 对数似然比 | 训练集估匹配/非匹配概率 | 不用 | 被遮蔽 pair 的五个比较级都记 `masked` |
 | BM25F | 名称/地址/街道/区县/类型（独立字段） | 字段倒排 + 字符二元组词项 → 加权 BM25 分数 | 建索引，不训练 | 不用 | 名称字段置空，其余字段保留 |
 | BGE-M3 | 名称/地址/区县/街道/类型序列化文本 | `BAAI/bge-m3` 稠密向量 → cosine | 不训练，只编码 | 不用 | 名称字段置空后重编码，其余字段保留 |
@@ -390,11 +628,11 @@ py code/run_baselines_full.py \
 
 
 
-> **注意：** Fellegi-Sunter 的当前实现对被遮蔽 pair 把五个字段的比较级都置为 `masked`，而 §3.1 与其余基线只遮名称；因此 FS 在 rho>0 的分数是「整对比较级缺失」口径，和其余基线不完全可比。
+> **注意：** Fellegi-Sunter 的当前实现对被遮蔽 pair 把五个字段的比较级都置为 `masked`，而 §4.1 与其余基线只遮名称；因此 FS 在 rho>0 的分数是「整对比较级缺失」口径，和其余基线不完全可比。
 
-## 4 任务A实验：完整候选库集合评估
+## 5 任务A实验：完整候选库集合评估
 
-### 4.1 设置
+### 5.1 设置
 
 以下结果来自 A 任务完整候选库穷举评估，覆盖每个测试 query 的全部 3,260 个房交候选。测试集为 432 个已映射正例 query，共 1,408,320 个 query-candidate pair；另外 5,899 个未映射 query 保持 `unknown` 并排除。映射完整性假设下，未列入现有 mapping 的候选暂按负例计，因此这些指标是条件性评估，不能当作已独立确认的负例结论。
 
@@ -405,12 +643,12 @@ py code/run_baselines_full.py \
 - split：gold 图连通分量划分，seed=13；validation 433 个正例 query，test 432 个正例 query
 - 各模型阈值仅依据 validation 完整候选集选择
 - **主模型**：Full Model = LightGBM + 文本/结构特征 + POI + 两维行政中心特征
-- **外部基线**：规范化主字段精确匹配、Fellegi-Sunter、BM25F、BGE-M3、Ditto（中文 RoBERTa）；它们只使用名称/地址/区县/街道/类型字段，**不使用 POI 外部资产**。Full Model 的优势因此包含外部地理证据，正文按此口径解释（Ditto 加入 GEO 证据的重训版单独见 §5）
+- **外部基线**：规范化主字段精确匹配、Fellegi-Sunter、BM25F、BGE-M3、Ditto（中文 RoBERTa）；它们只使用名称/地址/区县/街道/类型字段，**不使用 POI 外部资产**。Full Model 的优势因此包含外部地理证据，正文按此口径解释（Ditto 加入 GEO 证据的重训版单独见 §6）
 - **消融**：E1（去掉两维行政中心）、E2（去掉 POI、保留行政中心）、E4b（全特征关闭，退化对照）
 
 名称遮蔽作用于训练、validation 和 test 的名称成对特征。该实验仍是 `fixed_pool` 排序/集合输出评估，不等于名称遮蔽后同步重新生成名称召回索引的 `end_to_end` 实验。`rho=1.0` 的精确匹配基线会对每个候选给出相同的零分，validation 选出的阈值因此可能输出全部候选，不能把其 100% recall 解读为有区分能力。
 
-### 4.2 主对比（全候选集合评估）
+### 5.2 主对比（全候选集合评估）
 
 本节是**正式的全候选库实体解析主对比**：6 个方法（5 个独立基线 + Full Model）对每个测试 query 逐一评分全部 3,260 个候选，再按 validation 阈值输出候选集合。负例是该 query 的完整候选库中未被 gold mapping 标注的 candidate；评估的是“一个 query 最终返回哪些 candidate”的集合质量。
 
@@ -427,28 +665,28 @@ py code/run_baselines_full.py \
 
 rho=0 时最强基线为 Fellegi-Sunter（F1 96.60），Full Model 为 96.71；rho=0.3 时最强基线为 Fellegi-Sunter（F1 62.73），Full Model 为 77.81；rho=0.6 时最强基线为 BM25F（F1 27.64），Full Model 为 62.06；rho=1.0 时最强基线为 BM25F（F1 14.14），Full Model 为 50.16。
 
-需要说明：`rho=1.0` 时规则基线、Fellegi-Sunter 与 Ditto 的 validation 阈值分别退化为“输出全部候选”或“几乎不输出”，其 100%（规则/FS）与 6.30%（Ditto）的 recall 不代表有区分能力；该档比较以 F1 为准。Ditto 与 Full Model 的专项对比（含把 POI/行政地理证据直接输入 Ditto 的重训版）见 §5。
+需要说明：`rho=1.0` 时规则基线、Fellegi-Sunter 与 Ditto 的 validation 阈值分别退化为“输出全部候选”或“几乎不输出”，其 100%（规则/FS）与 6.30%（Ditto）的 recall 不代表有区分能力；该档比较以 F1 为准。Ditto 与 Full Model 的专项对比（含把 POI/行政地理证据直接输入 Ditto 的重训版）见 §6。
 
-### 4.3 消融
+### 5.3 消融
 
 消融只改变 Full Model 的单一组件；Full Model 行复用主对比结果，不重复计数。
 
-**表 4.3 消融（每格：F1 / 覆盖率 / 正例误拒率，%）**
+**表 5.3 消融（每格：F1 / 覆盖率 / 正例误拒率，%）**
 
 | 消融设置 | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
 |---|---:|---:|---:|---:|
 | **Full Model** | 96.71 / 99.07 / 0.93 | 77.81 / 68.98 / 31.02 | 62.06 / 48.38 / 51.62 | 50.16 / 35.42 / 64.58 |
 | E1 remove admin center | 96.23 / 100.00 / 0.00 | 77.65 / 68.75 / 31.25 | 63.57 / 50.00 / 50.00 | 49.68 / 34.95 / 65.05 |
-| E2 remove POI | 96.71 / 99.07 / 0.93 | 62.23 / 48.84 / 51.16 | 27.97 / 18.75 / 81.25 | 7.93 / 99.77 / 0.23 |
+| E2 remove POI | 96.71 / 99.07 / 0.93 | 62.73 / 49.54 / 50.46 | 26.09 / 19.44 / 80.56 | 7.38 / 99.77 / 0.23 |
 | E4b 全特征关闭 | 0.07 / 100.00 / 0.00 | 0.07 / 100.00 / 0.00 | 0.07 / 100.00 / 0.00 | 0.07 / 100.00 / 0.00 |
 
-- **POI 是名称缺失条件下的主要增量**：与 E2（去掉 POI、保留行政中心）相比，Full Model 在 rho=0.3 / 0.6 / 1.0 的 F1 高 15.58 / 34.09 / 42.23 个百分点；覆盖率同时从 68.98% / 48.38% / 35.42% 变为 48.84% / 18.75% / 99.77%。rho=0 时两者 F1 持平（96.71），说明名称可用时 POI 不提供额外信息；rho=1.0 时 E2 的 99.77% 覆盖率是“几乎全答”的退化，F1 只有 7.93%，不能当作更好。
+- **POI 是名称缺失条件下的主要增量**：与 E2（去掉 POI、保留行政中心）相比，Full Model 在 rho=0.3 / 0.6 / 1.0 的 F1 高 15.08 / 35.97 / 42.78 个百分点；覆盖率同时从 68.98% / 48.38% / 35.42% 变为 49.54% / 19.44% / 99.77%。rho=0 时两者 F1 持平（96.71），说明名称可用时 POI 不提供额外信息；rho=1.0 时 E2 的 99.77% 覆盖率是“几乎全答”的退化，F1 只有 7.38%，不能当作更好。
 - **行政中心特征没有稳定增量**：E1 与 Full Model 的 F1 差在四个 rho 上均不超过 1.51 个百分点，方向随 rho 变化（rho=0.6 时 Full Model 反而低 1.51 个百分点）；覆盖率也基本同量级（rho=0.6 时 E1 50.00% vs Full 48.38%）。行政中心与 `street_match`/`area_match` 高度共线，这是可解释的负结果。
 - **E4b 不能作为结构能力结论**：全部特征置零后模型退化为常数并输出全部候选；覆盖率 100.00%、正例误拒率 0.00%，但 F1 只有 0.07%，只反映退化行为。
 
-> **为什么消融表不用 P/R 作主指标**：每一行的阈值都由各自 validation 最大 F1 独立选择，P/R 处于不同工作点，不能横向比较；P 可被“少答”刷高（如 E2 在 rho=0.6：P 71.43、R 17.39、覆盖率 18.75%），R 可被“全答”刷高（如 E4b：R 100.00%、覆盖率 100.00%、F1 0.07%）。F1 是阈值选择准则，覆盖率和正例误拒率补充 query 级拒识代价。主对比表 §4.2 仍保留 P/R/F1，用于展示各方法自己的工作点；消融表改用 F1 + 覆盖率/正例误拒率，不把不同工作点的 P 或 R 当作能力结论。
+> **为什么消融表不用 P/R 作主指标**：每一行的阈值都由各自 validation 最大 F1 独立选择，P/R 处于不同工作点，不能横向比较；P 可被“少答”刷高（如 E2 在 rho=0.6：P 50.31、R 17.61、覆盖率 19.44%），R 可被“全答”刷高（如 E4b：R 100.00%、覆盖率 100.00%、F1 0.07%）。F1 是阈值选择准则，覆盖率和正例误拒率补充 query 级拒识代价。主对比表 §5.2 仍保留 P/R/F1，用于展示各方法自己的工作点；消融表改用 F1 + 覆盖率/正例误拒率，不把不同工作点的 P 或 R 当作能力结论。
 
-### 4.4 阈值选择与工作点
+### 5.4 阈值选择与工作点
 
 阈值只由 validation 的完整候选集确定：把分数放进 20,000 个分桶，按正负例累计数扫描最大 F1 切点。test 只用于汇报，不参与任何阈值选择。
 
@@ -479,7 +717,7 @@ rho=0 时最强基线为 Fellegi-Sunter（F1 96.60），Full Model 为 96.71；r
 
 需要如实说明的阈值行为：在 rho=0.6 时，`[0.90, 0.91)` 区间集中了 331 个候选且以假阳性为主，阈值从 0.908 提高到 0.910 时 Precision 从 39.63% 跳到 95.91%、覆盖率从 54.4% 降到 48.4%。这一定位为**工作点敏感**，不是模型能力结论：当前全局单一阈值偏保守，高遮蔽档下约一半正例 query 输出空集。覆盖率与正例误拒率因此作为限制报告，不放进优势结论。
 
-### 4.5 输出核验与限制
+### 5.5 输出核验与限制
 
 已核对：36 个 comparison 组合（4 个 rho × 9 个配置：6 个主对比 + 3 个消融）；每个 query-set 文件均有 432 个唯一 query；各行 `prediction_count` / `gold_count` 与 JSON ID 列表长度一致；每个 rho 的 pair 混淆矩阵总数均为 432 × 3,260；预测列表无重复，且预测与 gold candidate ID 均属于标准化后的 3,260 条候选记录。
 
@@ -488,13 +726,13 @@ rho=0 时最强基线为 Fellegi-Sunter（F1 96.60），Full Model 为 96.71；r
 - `rho=0` 指不遮蔽名称；其余 rho 在训练、validation 和 test 数据中按实体哈希规则遮蔽。
 - 固定候选库实验未改变候选召回，所以不能替代 `end_to_end` 名称遮蔽召回实验。
 - A 查询侧没有独立地址字段；Full Model 与 E1 的差异只来自两维行政中心特征。
-- 主对比中的外部基线不使用 POI 外部资产，这是 Full Model 的优势来源之一，不能把基线落后全部归因于模型结构；§5 的 Ditto + GEO 重训版使用该资产。
+- 主对比中的外部基线不使用 POI 外部资产，这是 Full Model 的优势来源之一，不能把基线落后全部归因于模型结构；§6 的 Ditto + GEO 重训版使用该资产。
 
-## 5 Ditto 与 Full Model 在任务A上的专项对比
+## 6 Ditto 与 Full Model 在任务A上的专项对比
 
-### 5.1 两个 Ditto 变体
+### 6.1 两个 Ditto 变体
 
-主对比（§4.2）中的 Ditto 只使用文本字段（名称/地址/区县/街道/类型），不使用 POI 外部资产。为回答“把 POI/行政地理证据直接输入 Ditto 能否超过 Full Model”，补充一个**重训版**：
+主对比（§5.2）中的 Ditto 只使用文本字段（名称/地址/区县/街道/类型），不使用 POI 外部资产。为回答“把 POI/行政地理证据直接输入 Ditto 能否超过 Full Model”，补充一个**重训版**：
 
 | 变体 | 输入 | 是否使用外源资产 |
 |---|---|---|
@@ -504,7 +742,7 @@ rho=0 时最强基线为 Fellegi-Sunter（F1 96.60），Full Model 为 96.71；r
 
 GEO 证据 token 包括：`area`（区县匹配）、`street`（街道匹配）、`coord`（坐标可用）、`trust`（坐标可信）、`pdist`（POI 距离分档）、`pdistmatch`（POI 区县匹配）、`type`（类型匹配）、`adist`（行政中心距离分档）、`asame`（行政中心一致）。Ditto + GEO 在每个 rho 下用同一套遮蔽训练对（8,454 条）重训 3 epochs，其余训练配置与 Ditto 文本版一致。
 
-### 5.2 结果
+### 6.2 结果
 
 | rho | Ditto 文本版 | Ditto + GEO（重训） | Full Model | GEO − Full |
 |---|---:|---:|---:|---:|
@@ -522,13 +760,13 @@ rho=1.0 的明细（两种方法的 precision/recall 取舍）：
 | Ditto + GEO | 89.04 | 42.39 | 57.44 | 46.1% | 53.9% |
 | Full Model | 98.10 | 33.70 | 50.16 | 35.4% | 64.6% |
 
-### 5.3 解读
+### 6.3 解读
 
 - **真实场景下 Ditto 不如 Full Model**：rho=0 / 0.3 / 0.6 三档（名称仍可部分或全部使用的常规条件）Full Model 的 F1 分别为 96.71 / 77.81 / 62.06，均高于 Ditto 文本版（95.13 / 62.36 / 14.66）和加入 GEO 证据的重训版（96.38 / 51.36 / 61.34）；rho=0.6 时 Ditto + GEO 只差 0.72 个百分点，但仍未超过。
 - **rho=1.0 的“反超”不能作为优势**：该档是名称完全缺失的压力测试边界，真实业务数据中几乎不会出现两侧都没有名称、只能依靠地理证据判断的情况，因此不代表可用场景。该档 F1 差异也不是判别能力差异，而是单一全局阈值下的工作点不同：Full Model 覆盖率为 35.4%（正例误拒率 64.6%），Ditto + GEO 覆盖率为 46.1%（误拒率 53.9%），前者偏保守、后者多输出；再加上单 seed，不能据此声称 Ditto 更强。
 - **分数融合不奏效（补充实验）**：把 Ditto 概率与 Full Model 概率做线性加权或逻辑堆叠，最好只在 rho=0 提升 +0.02、rho=0.3 提升 +0.15；rho=0.6 / 1.0 的权重完全落到 Full Model 上。说明 Ditto 的文本信号与 Full Model 的特征高度重叠。
 
-### 5.4 结论与边界
+### 6.4 结论与边界
 
 真实场景（rho=0 / 0.3 / 0.6）下 Ditto 不如 Full Model，原因可归纳为三点：
 
@@ -536,22 +774,22 @@ rho=1.0 的明细（两种方法的 precision/recall 取舍）：
 2. **训练样本不足**：Ditto 仅用 8,454 个 pair、3 epochs 从预训练权重微调，远未饱和；Full Model 的 16 维特征已注入领域知识（名称规范化、等价区县、街道键、距离分档），GBDT 在同样的小数据上即可稳定工作。
 3. **名称遮蔽后主信号消失**：rho=0.6 时 Ditto 文本版从 95.13 跌到 14.66；加入 GEO token 后回升到 61.34，说明深模型确实能用地理证据，但仍低于 Full Model 的 62.06；rho=0.3 时训练不稳（51.36 低于文本版的 62.36），进一步说明小样本下深模型不如 GBDT 稳定。
 
-rho=1.0 的边界结果由阈值/覆盖率差异造成、且场景不真实，不作为 Ditto 的优势主张；Ditto + GEO 为补充实验，不计入 §4 主对比的 36 个组合（结果目录 `code/ditto_geo_results/`）。
+rho=1.0 的边界结果由阈值/覆盖率差异造成、且场景不真实，不作为 Ditto 的优势主张；Ditto + GEO 为补充实验，不计入 §5 主对比的 36 个组合（结果目录 `code/ditto_geo_results/`）。
 
 
-## 6 任务B实验：主对比与消融
+## 7 任务B实验：主对比与消融
 
-### 6.1 设置
+### 7.1 设置
 
 任务 B 复用任务 A 的六步流程、16 维基础特征、LightGBM 参数、validation 直方图阈值和集合指标，按 B 的数据形态做三处适配：
 
 1. **候选池改为区县阻断**：每个 test query 只对同区县的奥格记录打分，平均 1,134 条/query。B 的金标准是 28,101 行 1:1 配对，两侧区县 100% 同值，因此区县阻断的候选召回率按构造为 100%。以下指标是“区内候选池”条件指标，不是 28,101 × 28,101 全库指标。
 2. **B 没有独立小区名**：`name` 取完整房屋地址，`address` 留空，`address_similarity` 恒 0；这与 A 查询侧没有地址列、`address` 恒空的结构一致。
-3. **主表 Full Model 使用 22 维**：源表 16 个维度 + 6 个计算维度（计算维度与 A 相同：`poi_distance_m`、4 个距离分档、`admin_center_distance_m`）。严格 A 16 维版本见 §6.6；两版使用同一 split、同一候选池、同一阈值与指标。
+3. **主表 Full Model 使用 22 维**：源表 16 个维度 + 6 个计算维度（计算维度与 A 相同：`poi_distance_m`、4 个距离分档、`admin_center_distance_m`）。A 是源表 10 + 6 计算 = 16 维；两个任务各自使用本任务可用的源表字段，这是 B 的主协议。
 
 数据与划分：28,101 条 gold；同址簇 27,147 个（393 组同址记录整簇切，防止同址跨 split 泄漏）；train / validation / test = 19,720 / 4,206 / 4,175；成对资产 78,880 / 16,824 / 16,700。rho ∈ {0, 0.3, 0.6, 1.0}，实体级 seed=42，split seed=13；阈值只由 validation 的 20,000 桶直方图确定，test 只汇报。评估为 4,175 个 test query × 平均 1,134 个候选，pair-level micro P / R / F1。
 
-### 6.2 主对比
+### 7.2 主对比
 
 每格为 pair-level（micro）Precision / Recall / F1（%）。
 
@@ -566,160 +804,65 @@ rho=1.0 的边界结果由阈值/覆盖率差异造成、且场景不真实，�
 
 Ditto 行是成本受限的子样本：8,454 个训练对（A 的训练预算）+ 500 / 500 validation / test query，候选池仍为区县块；其余方法均为 4,175 query，Ditto 行不与它们直接比较。Ditto 在 rho=0.6 的 validation 阈值退化为 0（输出全部候选），rho=1.0 几乎不输出，这两格与 A 的 rho=1.0 阈值退化同类，不代表区分能力。rho=1.0 时精确匹配与 Fellegi-Sunter 的 validation 阈值也退化为 0（输出全部候选），其 100.00% recall 不代表区分能力，该档比较以 F1 为准。BM25F / BGE-M3 / Ditto 只使用名称、地址、区县、街道、类型字段，不使用 POI 或结构特征。
 
-### 6.3 消融
+### 7.3 消融
 
-**表 6.3 消融（每格：F1 / 覆盖率 / 正例误拒率，%）**
+**表 7.3 消融（每格：F1 / 覆盖率 / 正例误拒率，%）**
 
 | 消融设置 | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
 |---|---:|---:|---:|---:|
 | **Full Model + structure** | 95.75 / 99.07 / 0.93 | 64.61 / 70.35 / 29.65 | 45.89 / 60.31 / 39.69 | 38.93 / 72.41 / 27.59 |
 | E1 remove admin center | 95.75 / 99.07 / 0.93 | 64.61 / 70.35 / 29.65 | 45.89 / 60.31 / 39.69 | 38.93 / 72.41 / 27.59 |
-| E2 remove POI | 95.42 / 99.07 / 0.93 | 63.31 / 49.13 / 50.87 | 32.64 / 25.03 / 74.97 | 25.29 / 97.72 / 2.28 |
+| E2 remove POI | 95.79 / 99.83 / 0.17 | 63.31 / 49.13 / 50.87 | 26.64 / 16.19 / 83.81 | 25.29 / 98.49 / 1.51 |
 | E3 remove structure | 91.39 / 97.68 / 2.32 | 60.91 / 48.48 / 51.52 | 26.27 / 16.84 / 83.16 | 21.39 / 72.41 / 27.59 |
 | E4b 全特征关闭 | 0.18 / 100.00 / 0.00 | 0.18 / 100.00 / 0.00 | 0.18 / 100.00 / 0.00 | 0.18 / 100.00 / 0.00 |
 
-- **结构特征是 B 的主增量**：去掉 6 个结构匹配特征（E3）后，F1 在 rho=0 / 0.3 / 0.6 / 1.0 分别下降 **4.36 / 3.70 / 19.62 / 17.54** 个百分点；覆盖率同时从 99.07% / 70.35% / 60.31% / 72.41% 变为 97.68% / 48.48% / 16.84% / 72.41%。rho=1.0 时覆盖率相同但 F1 低 17.54 个点，说明这一档的损失主要是排序/精度，不是拒识；B 的 393 组同址记录只能靠建成年份、层数、管理单位、建设单位、所属单位、业务状态区分，16 维 A 配置缺少这组证据。
+- **结构特征是 B 的主增量**：去掉 6 个结构匹配特征（E3）后，F1 在 rho=0 / 0.3 / 0.6 / 1.0 分别下降 **4.36 / 3.70 / 19.62 / 17.54** 个百分点；覆盖率同时从 99.07% / 70.35% / 60.31% / 72.41% 变为 97.68% / 48.48% / 16.84% / 72.41%。rho=1.0 时覆盖率相同但 F1 低 17.54 个点，说明这一档的损失主要是排序/精度，不是拒识；B 的 393 组同址记录只能靠建成年份、层数、管理单位、建设单位、所属单位、业务状态区分，A 的 16 维 schema 缺少这组证据。
 - **行政中心没有稳定增量**：E1 与 Full Model 在四档 rho 上的 F1 与覆盖率完全相同；行政中心由区县/街道解析，与 `area_match` / `street_match` 高度共线，和 A 的 E1 负结果一致。
-- **POI 在 rho≥0.6 有明显作用**：E2（去 POI、保留行政中心）在 rho=0 / 0.3 / 0.6 / 1.0 比 Full Model 低 **0.33 / 1.30 / 13.25 / 13.64** 个百分点；rho=0.6 时覆盖率从 60.31% 掉到 25.03%。但 B 的 POI 是地址派生量，泄漏边界见 §2.2.3；该差异不能解释为“纯地理证据贡献”，只能作为压力测试下的工作点差异。rho=1.0 时 E2 的 97.72% 覆盖率是“几乎全答”的退化，F1 只有 25.29%，不能当作更好。
+- **POI 在 rho≥0.6 有明显作用**：E2（去 POI、保留行政中心）与 Full Model 的 F1 差（Full − E2）在 rho=0 / 0.3 / 0.6 / 1.0 为 **−0.04 / 1.30 / 19.25 / 13.64** 个百分点；rho=0 基本持平，rho=0.6 时覆盖率从 60.31% 掉到 16.19%。但 B 的 POI 是地址派生量，泄漏边界见 §2.2.3；该差异不能解释为“纯地理证据贡献”，只能作为压力测试下的工作点差异。rho=1.0 时 E2 的 98.49% 覆盖率是“几乎全答”的退化，F1 只有 25.29%，不能当作更好。
 - **E4b 是退化对照**：全特征关闭后模型退化为常数并输出全部候选；覆盖率 100.00%、正例误拒率 0.00%，但 F1 只有 0.18%，不能作为结构能力结论。
 
-> **为什么消融表不用 P/R 作主指标**：每一行的阈值都由各自 validation 最大 F1 独立选择，P/R 处于不同工作点，不能横向比较；P 可被“少答”刷高（如 E3 在 rho=0.6：P 84.09、R 15.57、覆盖率 16.84%），R 可被“全答”刷高（如 E4b：R 100.00%、覆盖率 100.00%、F1 0.18%）。F1 是阈值选择准则，覆盖率和正例误拒率补充 query 级拒识代价。主对比表 §6.2 仍保留 P/R/F1，用于展示各方法自己的工作点；消融表改用 F1 + 覆盖率/正例误拒率，不把不同工作点的 P 或 R 当作能力结论。
+> **为什么消融表不用 P/R 作主指标**：每一行的阈值都由各自 validation 最大 F1 独立选择，P/R 处于不同工作点，不能横向比较；P 可被“少答”刷高（如 E3 在 rho=0.6：P 84.09、R 15.57、覆盖率 16.84%），R 可被“全答”刷高（如 E4b：R 100.00%、覆盖率 100.00%、F1 0.18%）。F1 是阈值选择准则，覆盖率和正例误拒率补充 query 级拒识代价。主对比表 §7.2 仍保留 P/R/F1，用于展示各方法自己的工作点；消融表改用 F1 + 覆盖率/正例误拒率，不把不同工作点的 P 或 R 当作能力结论。
 
-### 6.4 与任务 A 的差异
+### 7.4 与任务 A 的差异
 
-- A 的 rho=0 Full Model 为 96.71、最强基线 FS 为 96.60；B 的 22 维 Full Model 为 95.75，比 A 低 0.96 个点；B 的最强基线为精确匹配 90.73、FS 90.43、BGE 90.41。自然条件下 B 略难：393 组同址记录、且完整地址前缀被同区候选共享。
+- A 的 rho=0 Full Model 为 96.71、最强基线 FS 为 96.60；B 的 22 维 Full Model 为 95.75，比 A 低 0.96 个点；B 的最强非学习对照为精确匹配 90.73、FS 90.43、BGE 90.41。自然条件下 B 略难：393 组同址记录、且完整地址前缀被同区候选共享。
 - B 的 BM25F / BGE-M3 明显弱于 A：B 的 `name` 是完整房屋地址，区县/街道前缀被同区同街候选共享，词法/稠密文本分数被前缀稀释；A 的 `name` 是小区名，区分度高。这是数据形态差异，不是实现差异。
 - B 的候选池是区县阻断，A 是全库；B 的指标不能与 A 直接比较绝对高低，只能在同一协议内比较方法。
 
-### 6.5 限制与口径
+### 7.5 限制与口径
 
 1. **候选池条件指标**：B 的每个 query 只对同区县候选打分，跨区县候选被阻断；金标准 100% 同区县，因此召回率按构造为 100%，但不能外推为 28,101² 全库结果。
 2. **POI 是地址派生量**：B 的坐标来源、地址遮蔽下的泄漏边界与 E2 的解释见 §2.2.3；E2 的差异不能当作纯地理证据。
 3. **Ditto 是子样本行**：8,454 训练对 + 500 / 500 query；B 的区县池全量约 9.5M pair/rho，8GB 显存约 3h/rho，未纳入全量。Ditto 行只作深度基线参考。
 4. **BM25F / BGE 的弱表现是基线口径问题**：基线只使用文本字段，B 的完整地址前缀降低了文本区分度；若给基线使用去掉区县/街道前缀的地址后缀，结果会变强，但会偏离 A 的 `name=主字段` 口径。
-5. **22 维与 16 维的选择**：主表使用 B 适配的 22 维；严格 A 16 维版本见 §6.6。论文必须显式说明主表选择，不能两版混用。
 
-### 6.6 附录：严格任务 A 16 维配置
-
-**表 6.6 严格 A 16 维配置（每格：F1 / 覆盖率 / 正例误拒率，%）**
-
-| 消融设置 | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
-|---|---:|---:|---:|---:|
-| Full Model | 91.39 / 97.68 / 2.32 | 60.91 / 48.48 / 51.52 | 26.27 / 16.84 / 83.16 | 21.39 / 72.41 / 27.59 |
-| E1 remove admin center | 91.39 / 97.68 / 2.32 | 60.91 / 48.48 / 51.52 | 26.27 / 16.84 / 83.16 | 21.39 / 72.41 / 27.59 |
-| E2 remove POI | 90.43 / 97.68 / 2.32 | 60.46 / 48.74 / 51.26 | 26.25 / 17.29 / 82.71 | 1.85 / 97.68 / 2.32 |
-| E4b 全特征关闭 | 0.18 / 100.00 / 0.00 | 0.18 / 100.00 / 0.00 | 0.18 / 100.00 / 0.00 | 0.18 / 100.00 / 0.00 |
-
-16 维 Full 与 22 维 E3（去结构）的 F1 完全相同（91.39 / 60.91 / 26.27 / 21.39），因为两者使用同一组 16 维特征；这说明结构特征是 22 维版相对 16 维版的全部增量。附录同样采用消融表的新口径（F1 + 覆盖率/正例误拒率），不再以 P/R 为主指标。
-
-### 6.7 复现命令与产物
+### 7.6 复现命令与产物
 
 ```text
-py code/build_b_assets.py
-
-py code/run_b_full_experiment_v2.py \
-  --ratios 0,0.3,0.6,1.0 \
-  --output-dir code/b_results_v2
-
-py code/run_b_baselines.py \
-  --methods fs,bm25f,bge \
-  --ratios 0,0.3,0.6,1.0 \
-  --output-dir code/b_baseline_results
-
-py code/run_b_baselines.py \
-  --methods ditto \
-  --ditto-train-limit 8454 \
-  --ditto-query-limit 500 \
-  --ratios 0,0.3,0.6,1.0 \
-  --output-dir code/b_baseline_results
+py code/run_pipeline.py --config configs/task_b.yaml --stages assets
+py code/run_pipeline.py --config configs/task_b.yaml --stages all
 
 py code/merge_b_results.py
 ```
 
-产物：`code/b_assets_v1/`（split manifest、pairs_train/validation/test、feature manifest）；`code/b_results_v1/`（严格 16 维 Full/消融）；`code/b_results_v2/`（22 维主表、消融、`b_main_comparison.csv`、`b_ablation.csv`、`b_full_candidate_comparison_all.csv`、query sets 与 `VERIFY.txt`）；`code/b_baseline_results/`（四个基线）；`数据/任务B外源数据/`（B 的 POI 与行政区划资产）。
+任务 B 的数据源、区县阻断候选池、22 维 schema、6 个模型配置（1 个规则 + 5 个学习）、遮蔽比例、Ditto 的 8,454/500 预算、阈值和输出目录全部在 `configs/task_b.yaml`。
 
-## 7 任务B的调用与任务A的差异
+产物：`code/b_assets_v1/`（split manifest、pairs_train/validation/test、feature manifest）；`code/b_results_v2/`（22 维主表、消融、`b_main_comparison.csv`、`b_ablation.csv`、`b_full_candidate_comparison_all.csv`、query sets 与 `VERIFY.txt`）；`code/b_baseline_results/`（四个基线）；`数据/任务B外源数据/`（B 的 POI 与行政区划资产）。
 
-任务 B 不是另写一套方法，而是复用 A 的六步流程、阈值、指标和大部分模块。差异集中在“输入装配、候选池、特征向量、遮蔽对象、基线打分方式、调用参数”六处。下面按一次完整调用链列出 A/B 的对应关系。
-
-### 7.1 一次完整调用链的对应关系
-
-| 阶段 | 任务 A 的调用 | 任务 B 的调用 | 主要差异 |
-|---|---|---|---|
-| ① 原始数据读取 | `read_sql_sample` + `read_csv_sample` | `b_data.read_workbook`（xlsx 流式解析） | B 是 152 列合并表、28,101 行；A 是 SQL + CSV 两张表 |
-| ② 统一记录视图 | `standardize_property` / `standardize_transaction` + `attach_geo` | `b_data.build_records`（内联 POI/行政补全，字段口径对齐 `attach_geo`） | B 无小区名，`name`=房屋地址、`address`=""；A 的 `name` 是小区名 |
-| ③ 金标准 | `A_mission_匹配映射_v2.csv`（3,026 对） | 合并表同行 1:1 配对（28,101 对） | B 不需要 mapping 文件；没有 `unknown` |
-| ④ split | `build_entity_splits`：gold 二部图连通分量 | `b_data.build_split`：同行 + 同址簇 | B 把 393 组同址记录并进同一分量，整簇切 |
-| ⑤ 成对资产 | `build_pair_features`（16 维，3 倍负例） | `build_b_assets`（22 维，3 倍负例） | B 增加 6 个源表维度（结构字段匹配），计算维度不变；负例从同区县块中按 POI 距离/名称相似度选 |
-| ⑥ Full/消融 | `run_full_library_experiment.py`：每条 query 对 3,260 个候选打分 | `run_b_full_experiment_v2.py`：每条 query 对同区县约 1,134 个候选打分 | B 是区县阻断池；A 是全库；B 不再写全量分数 CSV |
-| ⑦ 外部基线 | `run_baselines_full.py`：四个基线对全库 3,260 打分 | `run_b_baselines.py`：四个基线对区县块打分 | B 给 scorer 增加 `indices` 参数，只算子集 |
-| ⑧ 结果合并 | `merge_comparison.py` + `analyze_thresholds.py` | `merge_b_results.py` | B 直接生成两张表与 `VERIFY.txt` |
-
-### 7.2 命令级差异
-
-任务 A 的资产准备命令在 §2.3、正式实验命令在 §3.1–§3.2，任务 B 的命令在 §6.7。两边最容易混的是参数名：
-
-| 项 | 任务 A | 任务 B |
-|---|---|---|
-| 资产准备 | `build_entity_splits.py` / `build_pair_features.py` / `audit_geo_assets.py` | `build_b_assets.py` / `code/external/build_b_poi.py` |
-| Full/消融 | `run_full_library_experiment.py --data-dir --cache-dir --output-dir --mask-ratios --seed --split-seed` | `run_b_full_experiment_v2.py --ratios --output-dir --seed`（资产路径固定为 `code/b_assets_v1`） |
-| 基线 | `run_baselines_full.py --data-dir --output-dir --cache-dir --methods --ratios` | `run_b_baselines.py --methods --ratios --output-dir --seed`，Ditto 额外 `--ditto-train-limit` / `--ditto-query-limit` |
-| 遮蔽参数名 | `--mask-ratios` | `--ratios` |
-| 数据来源 | `--data-dir code/training_assets_full_v5` | 固定 `code/b_assets_v1`，不通过参数传入 |
-| 分数缓存 | `.audit_work/full_candidate_cache_v6` 可恢复 CSV | 内存矩阵，不落 28k × 28k 分数缓存 |
-
-### 7.3 函数/接口级差异
-
-- **成对特征**：B 的资产构建仍调用 `er.features.pair_features`，所以 16 维的口径与 A 完全一致；22 维在线打分为了速度用 `_raw_features` / `b_vector` 复刻同一口径，不改变特征定义。
-- **模型训练**：A 的 `train_lightgbm` 把 `FEATURES`（16 维）写死；B 的 22 维版本用 `train_b_lightgbm` 包装，LightGBM 参数与 A 相同（learning_rate 0.04、num_leaves 31、300 轮、early stopping 30），只是特征名换成 `B_FEATURES`。16 维附录仍直接复用 A 的 `train_lightgbm`。
-- **阈值**：B 两个版本都复用 `er.full_library.threshold_from_histogram`，20,000 桶、validation 最大 F1，和 A 同一实现。
-- **基线 scorer**：`FellegiSunterScorer` / `BM25FScorer` / `BgeM3Scorer` / `DittoScorer` 的 `score_query` 新增 `indices: list[int] | None = None`。A 不传 `indices`（默认对全候选列表打分），B 传区县块在全局候选表中的下标；`fit` 仍用全量候选，保证 IDF、BGE 向量、Ditto `right_ids` 与 A 同构。
-- **集合指标**：A 先写 `test_scores.csv` 再 `_aggregate_test_scores` 聚合；B 的 `aggregate` 直接按 query 的块内分数聚合，避免 4,175 × 1,134 的 CSV。字段口径相同（TP/FP/FN/TN、micro P/R/F1、macro、覆盖率、正例误拒率）。
-- **遮蔽**：B 的 `entity_is_masked` 与 A 公式相同（`random.Random(f"{seed}:{id}")`），但作用对象是房屋地址；A 作用对象是小区名。
-
-### 7.4 数据与候选池差异
-
-| 项 | 任务 A | 任务 B |
-|---|---|---|
-| query / candidate 规模 | 8,782 / 3,260 | 28,101 / 28,101 |
-| gold | 3,026 对，覆盖 2,883 个 query | 28,101 对，1:1 全覆盖 |
-| 未标注 query | 5,899 个 `unknown` | 无 `unknown` |
-| 每个 test query 的候选数 | 3,260（全库） | 平均 1,134（同区县块） |
-| 候选召回方式 | 名称/地址 n-gram、区县、POI 网格 | 区县阻断（按构造召回 100%） |
-| 负例 | 3 倍 constructed negative | 3 倍 constructed negative，含同址硬负例 |
-| query 侧地址 | 无地址列，恒空 | `name`=完整地址，`address` 仍留空 |
-
-### 7.5 遮蔽与特征差异
-
-- A 遮蔽的是小区名；B 遮蔽的是房屋地址。B 的 `name_exact`、`name_similarity` 在实体级遮蔽时同时置 0；`address_similarity` 因 `address` 恒空本来就是 0。
-- A 的 Full Model 是 16 维（源表 10 个维度 + 6 个计算维度）；B 的主表是 22 维（源表 16 个维度 + 6 个计算维度）。严格 16 维版本见 §6.6。
-- B 的 POI 是地址派生量，遮蔽边界与泄漏风险见 §2.2.3；A 的房交坐标是业务面坐标，不存在同一形式的泄漏。
-
-### 7.6 基线与外部 API 调用差异
-
-- **基线打分**：A 的基线对 3,260 个候选做全量矩阵；B 的基线对区县块做 `indices` 子集打分，语义不变但计算量按块下降。
-- **Ditto 规模**：A 用 8,454 个训练对、全库 432/433 个 test/validation query；B 仍用 8,454 个训练对，但 test/validation 各抽 500 个 query（全量为 4,175，区县池约 9.5M pair/rho，8GB 显存约 3h/rho）。
-- **外部 API**：A/B 的调用次数、资产规模与 B 复用 A 区划表的方式见 §2.2.3。
-
-### 7.7 输出差异
-
-| 任务 A | 任务 B |
-|---|---|
-| `code/full_library_results_disk_v6/full_candidate_comparison.csv` | `code/b_results_v2/b_main_comparison.csv`、`b_ablation.csv` |
-| `full_candidate_comparison_all.csv`（9 配置 × 4 rho） | `b_full_candidate_comparison_all.csv`（44 行，含 16 维附录与基线） |
-| `rho_*_query_sets.csv` | `code/b_results_v2/query_sets/`（20 个）与 `code/b_baseline_results/query_sets/`（16 个） |
-| `baseline_results_full/baseline_comparison.csv` | `code/b_baseline_results/baseline_comparison.csv` |
-| manifest 在结果目录 | `code/b_results_v2/manifest.json` + `VERIFY.txt` |
-
-### 7.8 一句话总结
-
-同一套“记录视图 → 候选 → 成对特征 → 模型 → 阈值 → 集合指标”的方法；B 的调用差异可以概括为：**xlsx 同行 gold + 同址簇 split + 区县阻断池 + 22 维特征 + 地址遮蔽 + 基线 `indices` 子集 + 内存矩阵 + 两张表**。
 
 ## 8 代码结构
 
 | 模块 | 职责 |
 |---|---|
-| `code/*.py` | 入口脚本：`audit_geo_assets`、`build_entity_splits`、`build_pair_features`、`build_candidates`、`run_masked_candidate_sweep`、`run_pair_model_experiments`、`run_full_library_experiment`、`run_baselines_full`、`merge_comparison`、`analyze_thresholds` |
+| `configs/task_a.yaml`、`configs/task_b.yaml` | 全部实验参数：数据源与字段映射、split、特征 schema/组、候选池、遮蔽、模型、LightGBM、基线、阈值、输出 |
+| `code/run_pipeline.py` | 统一入口：`--config` + `--stages main,baselines,merge`；A/B 共用 |
+| `code/run_full_library_experiment.py`、`run_baselines_full.py`、`run_b_full_experiment_v2.py`、`run_b_baselines.py` | 旧入口，均为 `run_pipeline` 的薄包装（保留旧参数名） |
+| `er/pipeline_config.py` | YAML 加载、默认值、模型/特征组校验 |
+| `er/tasks.py` | 任务适配器：记录、gold、split、候选池（全库 / 区县阻断）；新增任务按 §3.3 在此注册 |
+| `er/records.py` | A/B 共享记录补全：POI 字段、街道兜底、行政中心写回 |
+| `er/assets.py` | 由 YAML `assets` 段重建 split / pairs 资产（A/B） |
+| `er/runner.py` | 通用主实验与基线驱动、矩阵打分、阈值、聚合、merge |
+| `er/eval.py` | 共享遮蔽、阈值直方图、min-max 归一化、集合指标与 query-set 输出 |
 | `er/config.py` | 数据路径与任务字段配置 |
 | `er/io.py`、`er/normalize.py` | 读取、字段标准化与文本相似度 |
 | `er/geo.py`、`er/geo_asset.py`、`er/poi_candidate.py` | 坐标、可信 POI 与网格召回 |
@@ -727,21 +870,19 @@ py code/merge_b_results.py
 | `er/candidate.py`、`er/candidate_pool.py` | 多通道候选召回与召回审计 |
 | `er/split.py` | 实体簇 split |
 | `er/mask.py`、`er/mask_sweep.py` | 名称遮蔽与候选池遮蔽实验 |
-| `er/features.py`、`er/training_data.py` | 成对特征与分层负例 |
+| `er/features.py`、`er/training_data.py` | 统一记录视图编码器（`pair_features` / `encode_row` / `encode_pair`、16/22 维、特征组开关）；A 的成对特征与分层负例 |
 | `er/experiments.py`、`er/lightgbm_model.py` | 成对模型、阈值与 LightGBM |
-| `er/full_data.py` | 全库协议共享数据加载（查询/候选/split/金标准） |
-| `er/full_library.py`、`er/disk_cache.py` | 完整候选库、磁盘缓存与集合输出 |
+| `er/full_data.py` | 旧版全库数据加载（兼容） |
+| `er/full_library.py` | 兼容层：向 `analyze_thresholds` / `run_ditto_geo` 转出 `er.eval` 辅助 |
 | `er/baselines_classic.py` | Fellegi-Sunter、BM25F 基线 |
 | `er/baselines_neural.py` | BGE-M3、Ditto 中文 RoBERTa 基线 |
-| `code/run_ditto_geo.py` | Ditto 输入注入 POI/行政地理证据的重训实验（§5） |
+| `code/run_ditto_geo.py` | Ditto 输入注入 POI/行政地理证据的重训实验（§6） |
 | `er/model.py`、`er/output.py` | 小样本基线打分与集合输出 |
 | `code/external/` | 外源资产重建：行政区划补全、区划表生成、复核清单、资产合并与命中率评估 |
 | `code/er/b_data.py` | 任务 B 数据适配：合并表读取、gold、同址簇 split、22 维成对特征 |
 | `code/build_b_assets.py` | 任务 B 实验资产生成（split / pairs / feature manifest） |
-| `code/run_b_full_experiment.py`、`code/run_b_full_experiment_v2.py` | 任务 B 的 16 维 / 22 维 Full Model 与消融 |
-| `code/run_b_baselines.py` | 任务 B 的 Fellegi-Sunter / BM25F / BGE-M3 / Ditto 基线 |
 | `code/merge_b_results.py` | 任务 B 主对比 / 消融表合并 |
 | `code/external/build_b_poi.py` | 任务 B 外源 POI 资产构建（征收处 / 奥格两侧地址地理编码） |
-| `数据/任务B外源数据/` | 任务 B 外源 POI 与行政区划资产（§6） |
-| `tests/` | 19 项回归测试 |
+| `数据/任务B外源数据/` | 任务 B 外源 POI 与行政区划资产（§7） |
+| `tests/` | 29 项回归测试 |
 

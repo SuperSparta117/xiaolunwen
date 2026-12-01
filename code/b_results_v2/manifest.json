@@ -1,8 +1,10 @@
 {
   "task_id": "B",
+  "config_path": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\configs\\task_b.yaml",
   "protocol": "district_block_candidate_pool",
-  "candidate_pool": "same 区县 as query; gold 100% same 区县 -> candidate recall 100%",
-  "features": [
+  "candidate_mode": "district",
+  "candidate_count": 28101,
+  "schema": [
     "name_exact",
     "name_similarity",
     "address_similarity",
@@ -26,8 +28,44 @@
     "owner_match",
     "status_match"
   ],
+  "feature_groups": {
+    "Full Model + structure": [
+      "admin",
+      "admin_center",
+      "poi",
+      "structure",
+      "text",
+      "type"
+    ],
+    "主字段精确匹配": [
+      "text"
+    ],
+    "E1 remove admin center": [
+      "admin",
+      "poi",
+      "structure",
+      "text",
+      "type"
+    ],
+    "E2 remove POI": [
+      "admin",
+      "admin_center",
+      "structure",
+      "text",
+      "type"
+    ],
+    "E3 remove structure": [
+      "admin",
+      "admin_center",
+      "poi",
+      "text",
+      "type"
+    ],
+    "E4b 全特征关闭": []
+  },
   "methods": [
     "Full Model + structure",
+    "主字段精确匹配",
     "E1 remove admin center",
     "E2 remove POI",
     "E3 remove structure",
@@ -41,24 +79,39 @@
   ],
   "seed": 42,
   "split_seed": 13,
-  "query_counts": {
-    "validation": 4206,
-    "test": 4175
+  "stats": {
+    "query_count_total": 28101,
+    "candidate_count": 28101,
+    "mapped_positive_query_count": 28101,
+    "gold_pair_count": 28101,
+    "unknown_query_count": 0,
+    "validation_query_count": 4206,
+    "test_query_count": 4175
   },
-  "block_size": {
-    "mean": 1134.08,
-    "min": 74,
-    "max": 2272
+  "data_fingerprint": "9473113041cf278eb9319222336fcbae5741bb6718b29eb369bd0ce7b8170f27",
+  "data_sources": {
+    "workbook": {
+      "path": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\B_mission_房屋数据合并表格_修复ID.xlsx",
+      "sha256": "5a783ab35b3970947d1c0f783a393b72632ee0c29afedd1be124d968dd432718"
+    },
+    "poi": {
+      "path": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\任务B外源数据\\asset1_poi_coord.csv",
+      "sha256": "b2ef263313a19bef8ead8450a8c5ceb6398fba9ab92d31f06ad81b99cf673a6a"
+    },
+    "admin": {
+      "path": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\任务B外源数据\\asset2_admin_geo.csv",
+      "sha256": "4a2f1dc75ab428da5cfca7335b5a03dd7a9b9ead540c24ae1556dc4568321758"
+    }
   },
-  "data": {
-    "workbook_sha256": "5a783ab35b3970947d1c0f783a393b72632ee0c29afedd1be124d968dd432718",
-    "poi_sha256": "b2ef263313a19bef8ead8450a8c5ceb6398fba9ab92d31f06ad81b99cf673a6a",
-    "pairs_train_rows": 78880,
-    "pairs_validation_rows": 16824
+  "config_sha256": "de662ad2999a6c5058eed556ee9d08b592244b87024e05a27a5908312f06d63b",
+  "evaluation": {
+    "histogram_bins": 20000,
+    "query_state": "complete_positive_set_from_gold_row",
+    "label_caveat": "gold_is_1to1_row_pair; non-gold candidates in same district treated as negatives",
+    "candidate_pool": "district_block",
+    "candidate_count": "mean"
   },
   "caveats": [
-    "B 的 POI 坐标由房屋地址地理编码得到；rho>0 时坐标保留地址的数值副本，名称遮蔽结果应解释为压力测试，不是纯名称缺失鲁棒性。",
-    "候选池是区县阻断，不是 28,101×28,101 全库；跨区县候选被阻断，金标准 100% 同区县。",
-    "B 没有独立小区名，name=房屋地址，address=空，address_similarity 恒 0。"
+    "gold_is_1to1_row_pair; non-gold candidates in same district treated as negatives"
   ]
 }
