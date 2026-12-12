@@ -581,7 +581,7 @@ py code/run_pipeline.py --config configs/task_c.yaml --stages merge
 
 任务 A/B 共用同一套代码：`er/runner.py` 负责编码、训练、阈值与集合聚合，`er/tasks.py` 只负责输入适配（记录、gold、split、候选池）。全部参数收敛到 `configs/task_a.yaml`、`configs/task_b.yaml` 的 `task` / `data` / `assets` / `features` / `candidates` / `masking` / `models` / `lightgbm` / `evaluation` / `baselines` / `scoring` / `output` 段；运行只切换配置文件和 `--stages assets|main|baselines|merge`，旧入口脚本保留为薄包装。`assets` 段显式控制 split 比例、seed、负例倍率等资产重建参数，`--stages assets` 为显式重建（不包含在 `all` 里）。
 
-### 4.1 命令一：四档遮蔽跑主实验
+### 4.1 命令一：四档遮蔽跑主实验及阈值选择
 
 ```text
 py code/run_pipeline.py --config configs/task_a.yaml --stages main
@@ -604,7 +604,7 @@ py code/run_pipeline.py --config configs/task_a.yaml --stages main
 
 四个外部基线（Fellegi-Sunter、BM25F、BGE-M3、Ditto）由命令二单独运行，使用同一批候选、同一 split、同一遮蔽标记和同一 validation 阈值选择。
 
-**3.** validation 定阈值：阈值计算方式与之前一致——把 validation 完整候选集的分数放进 20,000 个桶，累计正负例数量，从高到低扫描确定最大 F1 切点。validation 被用了两次（早停监控 + 选阈值），因此阈值指标存在轻微乐观偏差，应说明这是 validation-tuned 而非 test-tuned。
+**3.** validation 定阈值：阈值计算方式详情见后续阈值选择于工作点章节。validation定阈值 被用了两次（早停监控 + 选阈值），因此阈值指标存在轻微乐观偏差，应说明这是 validation-tuned 而非 test-tuned。
 
 **4.** test 预测打分：用 validation 阈值切 test 候选集合并计算指标，test 不参与调参。
 
@@ -705,7 +705,7 @@ rho=0 时最强基线为 Fellegi-Sunter（F1 96.60），Full Model 为 96.71；r
 
 ### 5.4 阈值选择与工作点
 
-阈值只由 validation 的完整候选集确定：把分数放进 20,000 个分桶，按正负例累计数扫描最大 F1 切点。test 只用于汇报，不参与任何阈值选择。
+阈值是什么？模型输出的是概率，而不是true false，需要一个分界点把连续分数切成“预测为正/负”。把 validation 完整候选集的分数放进 20,000 个桶，第一个桶装下0 ~ 1/20000之间的分数，第二个桶装下0.00005 ~ 0.00010之间的分数，累计正负例数量，从高到低计算每个切点的F1值，选 F1 最大的切点作为 τ；test 上 score ≥ τ 判正、score < τ 判负。
 
 > **单桶 / 全答退化：** 如果 validation 的所有分数落在同一个桶（例如 rho=1.0 且名称列全 0 的规则基线），或者最大 F1 切点把 validation 的全部候选都收进来（“全答”最优，例如 B 的 Ditto rho=0.6），都视为没有可区分的工作点，阈值取 `+inf`，test 输出空集（recall 0、F1 0），而不是用“全答”制造 recall=1 的假象。
 
@@ -733,6 +733,8 @@ rho=0 时最强基线为 Fellegi-Sunter（F1 96.60），Full Model 为 96.71；r
 | 0.912 | 58.19 | 95.79 | 44.57 | 60.83 | 47.2% |
 | 0.92 | 58.19 | 95.79 | 44.57 | 60.83 | 47.2% |
 | 0.95 | 57.81 | 95.88 | 40.43 | 56.88 | 42.8% |
+
+上图的tau就是桶的分界点，可以看到阈值并不是乱定的，当遮蔽率固定的时候，桶的F1值最大，那这个桶的分界点就作为阈值，可以看到，它的F1相关指标也是最好的，说明是合理选的，不是乱选。
 
 需要如实说明的阈值行为：在 rho=0.6 时，`[0.90, 0.91)` 区间集中了 331 个候选且以假阳性为主，阈值从 0.908 提高到 0.910 时 Precision 从 39.63% 跳到 95.91%、覆盖率从 54.4% 降到 48.4%。这一定位为**工作点敏感**，不是模型能力结论：当前全局单一阈值偏保守，高遮蔽档下约一半正例 query 输出空集。覆盖率与正例误拒率因此作为限制报告，不放进优势结论。
 
