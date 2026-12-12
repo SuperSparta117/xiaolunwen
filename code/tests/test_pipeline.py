@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from er import eval as ev
@@ -127,6 +129,13 @@ class TestEvalHelpers(unittest.TestCase):
 
     def test_threshold_single_bin_predicts_none(self):
         positive, negative = ev.histogram_from_scores([0.0, 0.0, 0.0, 0.0], [0, 0, 1, 1], bins=100)
+        self.assertEqual(ev.threshold_from_histogram(positive, negative), float("inf"))
+
+    def test_threshold_all_answer_predicts_none(self):
+        positive = np.zeros(100, dtype=np.int64)
+        negative = np.zeros(100, dtype=np.int64)
+        positive[10] = 10   # positives only at low score
+        negative[50] = 100  # negatives at higher score
         self.assertEqual(ev.threshold_from_histogram(positive, negative), float("inf"))
 
     def test_aggregate_predictions(self):

@@ -32,7 +32,7 @@ models:
   - {name: 主字段精确匹配, rule: exact, groups: [text]}
   - {name: E1 remove admin center, groups: [text, admin, type, poi, structure]}
   - {name: E2 remove POI, groups: [text, admin, type, admin_center, structure]}
-  - {name: E3 remove structure, groups: [text, admin, type, poi, admin_center]}
+  - {name: E4a remove structure, groups: [text, admin, type, poi, admin_center]}
   - {name: E4b 全特征关闭, groups: []}
 
 lightgbm:

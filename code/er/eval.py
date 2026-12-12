@@ -99,6 +99,10 @@ def threshold_from_histogram(positive: np.ndarray, negative: np.ndarray) -> floa
         where=denominator > 0,
     )
     index = int(np.argmax(f1))
+    # 最大 F1 切点把 validation 的全部正负例都收进来 = “全答”最优；
+    # 这同样是没有区分度的工作点，与单桶一样返回 +inf，避免用全答刷 recall。
+    if cumulative_positive[index] == total_positive and cumulative_negative[index] == negative.sum():
+        return float("inf")
     return max(0.0, 1.0 - (index + 1) / len(positive))
 
 

@@ -61,10 +61,19 @@ def main() -> None:
     for (method, _rho), row in data.items():
         if method == "主字段精确匹配":
             row["model_type"] = "rule"
-        elif method.startswith(("Full Model", "E1", "E2", "E3", "E4b")):
+        elif method.startswith(("Full Model", "E1", "E2", "E3", "E4a", "E4b")):
             row["model_type"] = "lightgbm"
         else:
             row["model_type"] = "baseline"
+
+    # E3 是“去掉 LightGBM、改用 name_exact 规则”，复用主对比的规则行。
+    e3_label = "E3 去 LightGBM（主字段精确匹配）"
+    for rho in RATIOS:
+        source = data.get(("主字段精确匹配", rho))
+        if source is not None:
+            alias = dict(source)
+            alias["method"] = e3_label
+            data[(e3_label, rho)] = alias
 
     main_methods = [
         "Full Model + structure",
@@ -78,7 +87,8 @@ def main() -> None:
         "Full Model + structure",
         "E1 remove admin center",
         "E2 remove POI",
-        "E3 remove structure",
+        "E3 去 LightGBM（主字段精确匹配）",
+        "E4a remove structure",
         "E4b 全特征关闭",
     ]
     sections = [
@@ -113,8 +123,8 @@ def main() -> None:
         "6. **E1 无增量**：行政中心由区县/街道解析，与 area_match/street_match 高度共线。",
         "7. **Ditto 为成本受限的子样本行**：用 A 的 8,454 训练对预算 + 500/500 validation/test query，"
         "候选池仍为区县块；该行不与其余方法的 4,175 query 直接比较，仅作深度基线参考。"
-        "Ditto 在 rho=0.6 的 validation 阈值退化为 0（输出全部候选），rho=1.0 几乎不输出；"
-        "这两格与任务 A 的 rho=1.0 阈值退化同类，不代表区分能力。",
+        "Ditto 在 rho=0.6 的 validation 最大 F1 是“全答”退化，按全答/单桶策略阈值取 +inf、test 输出空集；"
+        "rho=1.0 几乎不输出；这两格不代表区分能力。",
         "",
     ])
 
@@ -123,7 +133,7 @@ def main() -> None:
     print(markdown)
 
     # 全量 comparison（所有方法 × rho），便于二次排版
-    all_methods = main_methods + ["E3 remove structure", "E4b 全特征关闭",
+    all_methods = main_methods + ["E4a remove structure", "E4b 全特征关闭",
                                   "E1 remove admin center", "E2 remove POI"]
     seen = set()
     with (OUT / "b_full_candidate_comparison_all.csv").open("w", encoding="utf-8", newline="") as handle:
