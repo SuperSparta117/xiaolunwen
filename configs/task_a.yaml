@@ -37,7 +37,6 @@ models:
   - {name: Full Model, groups: all}
   - {name: E1 remove admin center, groups: [text, admin, type, poi]}
   - {name: E2 remove POI, groups: [text, admin, type, admin_center]}
-  - {name: E4b 全特征关闭, groups: []}
 
 lightgbm:
   learning_rate: 0.04
@@ -86,4 +85,3 @@ output:
     - Ditto (Chinese RoBERTa)
     - E1 remove admin center
     - E2 remove POI
-    - E4b 全特征关闭

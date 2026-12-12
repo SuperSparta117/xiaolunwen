@@ -68,8 +68,7 @@
     "主字段精确匹配",
     "E1 remove admin center",
     "E2 remove POI",
-    "E4a remove structure",
-    "E4b 全特征关闭"
+    "E4a remove structure"
   ],
   "ratios": [
     0.0,
@@ -103,7 +102,7 @@
       "sha256": "4a2f1dc75ab428da5cfca7335b5a03dd7a9b9ead540c24ae1556dc4568321758"
     }
   },
-  "config_sha256": "bd23692eef7eff387d9504a7d30aecc148847ec0d1dd2259b33533edc57a78ce",
+  "config_sha256": "64f8459a16839a01674fcd53dcbd38f09bf7b4ad2ec0b273aa25b9fb9cf98a8e",
   "evaluation": {
     "histogram_bins": 20000,
     "query_state": "complete_positive_set_from_gold_row",

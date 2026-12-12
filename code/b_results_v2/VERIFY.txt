@@ -3,8 +3,8 @@ v2 full rows=20
 baseline rows=16
 main rows=6
 main_missing_cells=[]
-ablation rows=6
-all rows=40 model_types=['baseline', 'lightgbm', 'rule']
+ablation rows=5
+all rows=36 model_types=['baseline', 'lightgbm', 'rule']
 v2 query_sets=20
 baseline query_sets=16
 v2 qs counts=[4175]

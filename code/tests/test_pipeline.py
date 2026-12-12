@@ -80,8 +80,8 @@ class TestFeatureEncoder(unittest.TestCase):
         e2 = encode_row(row, groups=[group for group in ALL_GROUPS if group != "poi"])
         poi_indices = [index for index, field in enumerate(SCHEMA_16) if FIELD_GROUP[field] == "poi"]
         self.assertTrue(all(e2[index] == 0.0 for index in poi_indices))
-        e4b = encode_row(row, groups=[])
-        self.assertTrue(all(value == 0.0 for value in e4b))
+        all_off = encode_row(row, groups=[])
+        self.assertTrue(all(value == 0.0 for value in all_off))
 
     def test_masking_zeroes_only_name_columns(self):
         row = {field: 1.0 for field in SCHEMA_16}

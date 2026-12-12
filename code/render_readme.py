@@ -4,12 +4,12 @@
 不再整节重写，因此改章号、改叙述都不会让脚本误伤文档；数据刷新后跑一遍是幂等的。
 
 刷新范围（任务 A）：
-- §4.2 主对比表（6 方法 × 4 档 rho，P/R/F1）
-- §4.2 末尾「最强基线」结论句
-- §4.3 消融表（F1 / 覆盖率 / 正例误拒率）
-- §4.4 两张阈值表（选定 tau 工作点 + rho=0.6 阈值明细）
+- §5.2 主对比表（6 方法 × 4 档 rho，P/R/F1）
+- §5.2 末尾「最强基线」结论句
+- §5.3 消融表（F1 / 覆盖率 / 正例命中率）
+- §5.4 两张阈值表（选定 tau 工作点 + rho=0.6 阈值明细）
 
-不负责：表外的叙述与结论文字、表格标题（如 `**表 4.3 …**`）、任务 B 的表
+不负责：表外的叙述与结论文字、表格标题（如 `**表 5.3 …**`）、任务 B 的表
 （B 的两张表由 `code/merge_b_results.py` 产出）。
 
 用法：
@@ -31,18 +31,24 @@ MERGED = ROOT / "code/full_library_results_disk_v6/full_candidate_comparison_all
 THRESHOLD = ROOT / "code/full_library_results_disk_v6/threshold_tables.json"
 
 MAIN_ORDER = ["Full Model", "主字段精确匹配", "Fellegi-Sunter", "BM25F", "BGE-M3", "Ditto (Chinese RoBERTa)"]
-ABLATION_ORDER = ["Full Model", "E1 remove admin center", "E2 remove POI", "E4b 全特征关闭"]
+# 显示名 → 结果文件中的 method 名；E3 复用主对比的规则行。
+ABLATION_ORDER = [
+    ("Full Model", "Full Model"),
+    ("E1 remove admin center", "E1 remove admin center"),
+    ("E2 remove POI", "E2 remove POI"),
+    ("E3 去 LightGBM（主字段精确匹配）", "主字段精确匹配"),
+]
 RATIOS = (0.0, 0.3, 0.6, 1.0)
 
 # 锚点：必须是 README 里行首逐字存在的字符串。
 # 章节标题用于把搜索限制在该节内（§6.3 的表头与 §4.3 相同，靠它区分）；
 # 表头 / 段落首句用于定位被替换的块本身。
-ANCHOR_MAIN_HEAD = "### 4.2 主对比（全候选集合评估）"
+ANCHOR_MAIN_HEAD = "### 5.2 主对比（全候选集合评估）"
 ANCHOR_MAIN_TABLE = "| 方法 | rho=0 P/R/F1 |"
 ANCHOR_MAIN_ADVANTAGE = "rho=0 时最强基线为"
-ANCHOR_ABLATION_HEAD = "### 4.3 消融"
+ANCHOR_ABLATION_HEAD = "### 5.3 消融"
 ANCHOR_ABLATION_TABLE = "| 消融设置 | rho=0 |"
-ANCHOR_THRESHOLD_HEAD = "### 4.4 阈值选择与工作点"
+ANCHOR_THRESHOLD_HEAD = "### 5.4 阈值选择与工作点"
 ANCHOR_THRESHOLD_A = "| rho | 选定 tau |"
 ANCHOR_THRESHOLD_B = "| tau | validation F1 |"
 
@@ -67,11 +73,11 @@ def rho_text(rho: float) -> str:
     return "0" if rho == 0 else f"{rho:.1f}"
 
 
-def f1_coverage_false_reject(row: dict[str, str]) -> str:
-    """消融表口径：F1 / 覆盖率 / 正例误拒率；覆盖率 = 1 − 正例误拒率。"""
-    false_reject = float(row["positive_false_reject_rate"]) * 100
-    coverage = 100 - false_reject
-    return f"{float(row['f1']) * 100:.2f} / {coverage:.2f} / {false_reject:.2f}"
+def f1_coverage_hit(row: dict[str, str]) -> str:
+    """消融表口径：F1 / 覆盖率 / 正例命中率（any-hit，越高越好）。"""
+    hit = float(row["any_hit_rate"]) * 100
+    coverage = (1 - float(row["positive_false_reject_rate"])) * 100
+    return f"{float(row['f1']) * 100:.2f} / {coverage:.2f} / {hit:.2f}"
 
 
 # ---------------------------------------------------------------- 建表
@@ -111,18 +117,18 @@ def build_advantage(table: dict[str, dict[float, dict[str, str]]]) -> str:
 
 def build_ablation_table(table: dict[str, dict[float, dict[str, str]]]) -> list[str]:
     lines = ["| 消融设置 | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |", "|---|---:|---:|---:|---:|"]
-    for method in ABLATION_ORDER:
+    for label, method in ABLATION_ORDER:
         if method not in table:
             continue
-        cells = [f1_coverage_false_reject(table[method][rho]) for rho in RATIOS if rho in table[method]]
-        label = f"**{method}**" if method == "Full Model" else method
-        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+        cells = [f1_coverage_hit(table[method][rho]) for rho in RATIOS if rho in table[method]]
+        shown = f"**{label}**" if label == "Full Model" else label
+        lines.append(f"| {shown} | " + " | ".join(cells) + " |")
     return lines
 
 
 def build_threshold_a(rows: list[dict]) -> list[str]:
     lines = [
-        "| rho | 选定 tau | validation F1 | test Precision | test Recall | test F1 | 覆盖率 | 正例误拒率 |",
+        "| rho | 选定 tau | validation F1 | test Precision | test Recall | test F1 | 覆盖率 | 正例误拒率（越低越好） |",
         "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in rows:

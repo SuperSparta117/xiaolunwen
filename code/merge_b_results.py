@@ -61,7 +61,7 @@ def main() -> None:
     for (method, _rho), row in data.items():
         if method == "主字段精确匹配":
             row["model_type"] = "rule"
-        elif method.startswith(("Full Model", "E1", "E2", "E3", "E4a", "E4b")):
+        elif method.startswith(("Full Model", "E1", "E2", "E3", "E4a")):
             row["model_type"] = "lightgbm"
         else:
             row["model_type"] = "baseline"
@@ -89,7 +89,6 @@ def main() -> None:
         "E2 remove POI",
         "E3 去 LightGBM（主字段精确匹配）",
         "E4a remove structure",
-        "E4b 全特征关闭",
     ]
     sections = [
         "# 任务 B 主对比与消融（区县阻断候选池）",
@@ -133,7 +132,7 @@ def main() -> None:
     print(markdown)
 
     # 全量 comparison（所有方法 × rho），便于二次排版
-    all_methods = main_methods + ["E4a remove structure", "E4b 全特征关闭",
+    all_methods = main_methods + ["E4a remove structure",
                                   "E1 remove admin center", "E2 remove POI"]
     seen = set()
     with (OUT / "b_full_candidate_comparison_all.csv").open("w", encoding="utf-8", newline="") as handle:
