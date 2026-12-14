@@ -20,3 +20,8 @@ code/ditto_geo_results/
 code/b_results_v1/query_sets/
 code/b_results_v2/query_sets/
 code/b_baseline_results/query_sets/
+
+# LLM 基线实验产物与本地密钥（可重跑；密钥绝不入库）
+code/llm_pilot_results/
+code/llm_results/
+.secrets/
