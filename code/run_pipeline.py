@@ -34,7 +34,7 @@ def main() -> None:
     parser.add_argument("--stages", default="all", help="comma list: assets,main,baselines,merge (default main+baselines+merge)")
     parser.add_argument("--ratios", default=None, help="override masking ratios, e.g. 0,0.6")
     parser.add_argument("--models", default=None, help="comma list of model names (main stage)")
-    parser.add_argument("--methods", default=None, help="comma list of baseline keys: fs,bm25f,bge,ditto")
+    parser.add_argument("--methods", default=None, help="comma list of baseline keys: fs,bm25f,bge")
     parser.add_argument("--output-dir", default=None, type=Path, help="override output.dir")
     parser.add_argument("--baseline-dir", default=None, type=Path, help="override output.baseline_dir")
     parser.add_argument("--seed", default=None, type=int, help="override masking seed")

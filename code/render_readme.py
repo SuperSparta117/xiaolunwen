@@ -30,7 +30,7 @@ README = ROOT / "README.md"
 MERGED = ROOT / "code/full_library_results_disk_v6/full_candidate_comparison_all.csv"
 THRESHOLD = ROOT / "code/full_library_results_disk_v6/threshold_tables.json"
 
-MAIN_ORDER = ["Full Model", "主字段精确匹配", "Fellegi-Sunter", "BM25F", "BGE-M3", "Ditto (Chinese RoBERTa)"]
+MAIN_ORDER = ["Full Model", "主字段精确匹配", "Fellegi-Sunter", "BM25F", "BGE-M3"]
 # 显示名 → 结果文件中的 method 名；E3 复用主对比的规则行。
 ABLATION_ORDER = [
     ("Full Model", "Full Model"),

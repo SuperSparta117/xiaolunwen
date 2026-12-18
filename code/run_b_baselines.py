@@ -20,8 +20,6 @@ def main() -> None:
     parser.add_argument("--ratios", default=None)
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=None)
-    parser.add_argument("--ditto-train-limit", type=int, default=None)
-    parser.add_argument("--ditto-query-limit", type=int, default=None)
     args = parser.parse_args()
 
     cfg = load_config(ROOT / "configs" / "task_b.yaml")
@@ -29,10 +27,6 @@ def main() -> None:
         cfg["output"]["baseline_dir"] = str(args.output_dir)
     if args.seed is not None:
         cfg["masking"]["seed"] = int(args.seed)
-    if args.ditto_train_limit is not None:
-        cfg["baselines"]["ditto"]["train_limit"] = int(args.ditto_train_limit)
-    if args.ditto_query_limit is not None:
-        cfg["baselines"]["ditto"]["query_limit"] = int(args.ditto_query_limit)
     methods = [name.strip() for name in args.methods.split(",") if name.strip()] if args.methods else None
     ratios = tuple(float(value) for value in args.ratios.split(",")) if args.ratios else None
     run_baselines(cfg, load_task(cfg), methods=methods, ratios=ratios)

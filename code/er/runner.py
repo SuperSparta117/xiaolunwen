@@ -330,10 +330,6 @@ def _scorers(methods: Sequence[str]) -> dict[str, tuple[str, Any, str]]:
         from .baselines_neural import BgeM3Scorer
 
         registry["bge"] = ("BGE-M3", BgeM3Scorer, "pretrained")
-    if "ditto" in methods:
-        from .baselines_neural import DittoScorer
-
-        registry["ditto"] = ("Ditto (Chinese RoBERTa)", DittoScorer, "supervised")
     return registry
 
 
@@ -390,7 +386,6 @@ def run_baselines(
     fields = ev.summary_fields(candidate_pool=bool(cfg["evaluation"].get("candidate_pool")))
     comparison_path = output_dir / "baseline_comparison.csv"
     rows: list[dict[str, Any]] = []
-    ditto_cfg = cfg["baselines"].get("ditto", {}) or {}
 
     for rho in ratios:
         mask_q = ev.mask_flags(task.queries, seed, rho)
@@ -407,16 +402,6 @@ def run_baselines(
                 scorer.fit(task.candidates, masked_candidates)
             else:
                 train_use = masked_train
-                if key == "ditto":
-                    train_limit = ditto_cfg.get("train_limit")
-                    query_limit = ditto_cfg.get("query_limit")
-                    if train_limit:
-                        train_use = masked_train[: int(train_limit)]
-                    if query_limit:
-                        validation_ids = task.validation_ids[: int(query_limit)]
-                        test_ids = task.test_ids[: int(query_limit)]
-                        if candidate_pool:
-                            candidate_pool = f"{candidate_pool}_ditto_sub{int(query_limit)}"
                 scorer.fit(
                     train_use,
                     task.queries,
@@ -480,7 +465,6 @@ def run_baselines(
         "ratios": list(ratios),
         "seed": seed,
         "stats": task.stats,
-        "ditto": ditto_cfg,
         "config_path": cfg.get("config_path"),
     }
     (output_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")

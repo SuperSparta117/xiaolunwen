@@ -57,12 +57,9 @@ evaluation:
   candidate_count: constant
 
 baselines:
-  methods: [fs, bm25f, bge, ditto]
+  methods: [fs, bm25f, bge]
   normalization: minmax
   model_type: lightgbm
-  ditto:
-    train_limit: null
-    query_limit: null
 
 scoring:
   mode: matrix
@@ -82,6 +79,5 @@ output:
     - Fellegi-Sunter
     - BM25F
     - BGE-M3
-    - Ditto (Chinese RoBERTa)
     - E1 remove admin center
     - E2 remove POI

@@ -53,12 +53,9 @@ evaluation:
   candidate_count: mean
 
 baselines:
-  methods: [fs, bm25f, bge, ditto]
+  methods: [fs, bm25f, bge]
   normalization: minmax
   model_type: baseline
-  ditto:
-    train_limit: 8454
-    query_limit: 500
 
 scoring:
   mode: matrix

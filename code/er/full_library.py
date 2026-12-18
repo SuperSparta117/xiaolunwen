@@ -2,7 +2,7 @@
 
 The executable A pipeline now lives in ``er.runner`` / ``er.tasks`` with
 ``configs/task_a.yaml``. This module only keeps the small helper API used by
-``analyze_thresholds.py``, ``ditto_geo_fusion.py`` and ``run_ditto_geo.py`` so
+``analyze_thresholds.py`` and ``run_ditto_geo.py`` so
 they do not import the old duplicated runner.
 """
 from __future__ import annotations

@@ -348,7 +348,7 @@ A/B 的代码边界按“数据制备 → 方法”切开：
 | 候选池模式 | full | district | `candidates.mode` |
 | 遮蔽 | 小区名两列置零 | 房屋地址文本置空（同名两列） | `masking` + 数据 |
 | 模型 | 规则 + Full/E1/E2（E3 复用规则行） | 规则 + Full+structure/E1/E2/E3/E4a | `models` |
-| 基线 | FS/BM25F/BGE/Ditto，Ditto 全 query | 同四个；Ditto 8,454 训练对 + 500/500 query | `baselines` |
+| 基线 | FS/BM25F/BGE | 同三个 | `baselines` |
 | 阈值/指标 | 20,000 桶直方图、micro/macro、覆盖率、正例命中率 | 同左 | `er/eval.py` |
 | 评估元数据 | query_state / label_caveat / candidate_pool | 不同取值 | `evaluation` |
 | 输出 | `code/full_library_results_disk_v6/` | `code/b_results_v2/`、`code/b_baseline_results/` | `output` |
@@ -372,16 +372,15 @@ A/B 的代码边界按“数据制备 → 方法”切开：
 | `models` | `runner._train_model` | 每个配置的特征组；`rule: exact` 只取 name_exact |
 | `lightgbm` | `runner._train_model` | 超参、轮数、早停、线程数 |
 | `evaluation` | `runner` + `eval.aggregate_predictions` | 直方图桶数、query_state、label_caveat、candidate_pool 列、候选数口径 |
-| `baselines` | `runner.run_baselines` | 方法清单、归一化方式、Ditto 训练/query 预算 |
+| `baselines` | `runner.run_baselines` | 方法清单、归一化方式 |
 | `scoring` | 预留 | 当前统一内存矩阵；`cache_dir` / `batch_size` 暂未参与计算 |
 | `output` | `run_pipeline` / `runner` | 结果目录、comparison/manifest 文件名、query-set 命名、merge 输出 |
 
-从 A 切到 B 时，方法链上最关键的三个键如下（`models` 另多一个 E4a / Full+structure 配置，`evaluation` 提供评估元数据）：
+从 A 切到 B 时，方法链上最关键的两个键如下（`models` 另多一个 E4a / Full+structure 配置，`evaluation` 提供评估元数据）：
 
 ```yaml
 features:   {schema: base22}          # 追加固定的 6 个结构字段
 candidates: {mode: district}           # 全库 -> 区县阻断
-baselines:  {ditto: {train_limit: 8454, query_limit: 500}}
 ```
 
 `masking.fields` 在 A/B 完全一样（都是 `name_exact`/`name_similarity` 两列），差别只是 B 的 `name` 本身就是房屋地址；`task` / `data` / `evaluation` / `output` 分别负责 adapter、评估元数据和产物路径。
@@ -469,10 +468,9 @@ evaluation:
   candidate_count: constant
 
 baselines:
-  methods: [fs, bm25f, bge, ditto]
+  methods: [fs, bm25f, bge]
   normalization: minmax
   model_type: baseline
-  ditto: {train_limit: 8454, query_limit: 500}
 
 output:
   dir: code/c_results_v1
@@ -602,7 +600,7 @@ py code/run_pipeline.py --config configs/task_a.yaml --stages main
 | 3 | E1 remove admin center | 学习 | Full Model 去掉两维行政中心 |
 | 4 | E2 remove POI | 学习 | Full Model 去掉整个 POI 组（坐标可用/可信、距离/分档、高德区县匹配），保留行政中心 |
 
-四个外部基线（Fellegi-Sunter、BM25F、BGE-M3、Ditto）由命令二单独运行，使用同一批候选、同一 split、同一遮蔽标记和同一 validation 阈值选择。
+三个外部基线（Fellegi-Sunter、BM25F、BGE-M3）由命令二单独运行，使用同一批候选、同一 split、同一遮蔽标记和同一 validation 阈值选择。
 
 **3.** validation 定阈值：阈值计算方式详情见后续阈值选择于工作点章节。validation定阈值 被用了两次（早停监控 + 选阈值），因此阈值指标存在轻微乐观偏差，应说明这是 validation-tuned 而非 test-tuned。
 
@@ -628,8 +626,8 @@ code/full_library_results_disk_v6/
 py code/run_pipeline.py --config configs/task_a.yaml --stages baselines
 ```
 
-四个基线的方法清单、Ditto 预算、归一化方式和输出目录同样在 `configs/task_a.yaml` 的 `baselines` 段；`--stages all` 会依次跑主实验、基线和合并。
-四个基线与 §4.1 共用同一候选库、split、遮蔽比例和 validation 阈值（20,000 桶），差别只在输入表示、模型与是否使用外源地理证据；BGE-M3 不训练、只对遮蔽文本重新编码，Ditto 每个 rho 用同一遮蔽训练集微调。把 POI/行政地理证据加入 Ditto 输入的重训版见 §6。
+三个基线的方法清单、归一化方式和输出目录同样在 `configs/task_a.yaml` 的 `baselines` 段；`--stages all` 会依次跑主实验、基线和合并。
+三个基线与 §4.1 共用同一候选库、split、遮蔽比例和 validation 阈值（20,000 桶），差别只在输入表示、模型与是否使用外源地理证据；BGE-M3 不训练、只对遮蔽文本重新编码。
 
 | 方法 | 输入表示 | 模型 / 打分 | 训练 | POI / 行政证据 | 遮蔽处理 |
 |---|---|---|---|---|---|
@@ -637,7 +635,6 @@ py code/run_pipeline.py --config configs/task_a.yaml --stages baselines
 | Fellegi-Sunter | 名称/地址（字符二元组相似度分级）、区县、街道、类型 | 比较字段概率 → 对数似然比 | 训练集估匹配/非匹配概率 | 不用 | 与其余基线一致：只把 `name` 比较级记 `masked`，地址/区县/街道/类型按自然缺失处理 |
 | BM25F | 名称/地址/街道/区县/类型（独立字段） | 字段倒排 + 字符二元组词项 → 加权 BM25 分数 | 建索引，不训练 | 不用 | 名称字段置空，其余字段保留 |
 | BGE-M3 | 名称/地址/区县/街道/类型序列化文本 | `BAAI/bge-m3` 稠密向量 → cosine | 不训练，只编码 | 不用 | 名称字段置空后重编码，其余字段保留 |
-| Ditto | 同字段序列化，`[SEP]` 拼接 | `hfl/chinese-roberta-wwm-ext` cross-encoder → 匹配概率 | 微调 3 epochs | 不用 | 名称字段置空后重训，其余字段保留 |
 
 
 
@@ -656,10 +653,10 @@ py code/run_pipeline.py --config configs/task_a.yaml --stages baselines
 - split：gold 图连通分量划分，seed=13；validation 433 个正例 query，test 432 个正例 query
 - 各模型阈值仅依据 validation 完整候选集选择
 - **主模型**：Full Model = LightGBM + 文本/结构特征 + POI + 两维行政中心特征
-- **外部基线**：规范化主字段精确匹配、Fellegi-Sunter、BM25F、BGE-M3、Ditto（中文 RoBERTa）；它们只使用名称/地址/区县/街道/类型字段，**不使用 POI 外部资产**。Full Model 的优势因此包含外部地理证据，正文按此口径解释（Ditto 加入 GEO 证据的重训版单独见 §6）
+- **外部基线**：规范化主字段精确匹配、Fellegi-Sunter、BM25F、BGE-M3；它们只使用名称/地址/区县/街道/类型字段，**不使用 POI 外部资产**。Full Model 的优势因此包含外部地理证据，正文按此口径解释
 - **消融**：E1（去掉两维行政中心）、E2（去掉 POI、保留行政中心）、E3（去掉 LightGBM，改用 name_exact 规则）
 
-主对比的六条方法分别代表不同的匹配范式，选择逻辑如下：
+主对比的五条方法分别代表不同的匹配范式，选择逻辑如下：
 
 | 方法 | 范式 | 回答的问题 | 为什么选它 |
 |---|---|---|---|
@@ -667,16 +664,15 @@ py code/run_pipeline.py --config configs/task_a.yaml --stages baselines
 | **Fellegi-Sunter** | 经典概率记录 linkage | 比较字段概率 + 似然比，能不能解决？ | ER 领域最经典、可解释的强基线；rho=0 时 96.60，说明名称可用时任务接近饱和 |
 | **BM25F** | 词法检索 | 字段加权的字符/词项匹配够不够？ | 代表非神经的词法路线；能暴露名称前缀、同街候选共享 bigram 的弱点 |
 | **BGE-M3** | 稠密语义向量 | 语义 embedding + cosine 能不能补足名称缺失？ | 代表“不训练、只编码”的语义路线；rho>0 快速退化，说明通用语义向量不等于实体解析 |
-| **Ditto（Chinese RoBERTa）** | 深度 cross-encoder | 微调后的深度文本模型能不能靠上下文匹配？ | 代表当前 ER 常用的深度文本基线；rho=0 很强（95.13），但名称缺失后同样崩 |
-| **Full Model** | 结构化数值特征 + GBDT | 把 POI、行政、类型、距离分档等数值证据交给树模型，能否在名称缺失时保持？ | 本文方法；与上面五条形成“规则 → 概率 → 词法 → 稠密 → 深度 → 结构化”的完整谱系 |
+| **Full Model** | 结构化数值特征 + GBDT | 把 POI、行政、类型、距离分档等数值证据交给树模型，能否在名称缺失时保持？ | 本文方法；与上面四条形成“规则 → 概率 → 词法 → 稠密 → 结构化”的完整谱系 |
 
-这六条覆盖了规则、概率、词法、稠密、深度、结构化数值六种归纳偏置；同一候选池、同一 split、同一遮蔽标记和同一 validation 阈值保证它们可比。baseline 都是 text-only（不使用 POI 外部资产），Full Model 使用 POI/行政证据，因此差距中包含“证据访问差异”，不能全部归因于模型结构。
+这五条覆盖了规则、概率、词法、稠密、结构化数值五种归纳偏置；同一候选池、同一 split、同一遮蔽标记和同一 validation 阈值保证它们可比。baseline 都是 text-only（不使用 POI 外部资产），Full Model 使用 POI/行政证据，因此差距中包含“证据访问差异”，不能全部归因于模型结构。
 
 名称遮蔽作用于训练、validation 和 test 的名称成对特征。该实验仍是 `fixed_pool` 排序/集合输出评估，不等于名称遮蔽后同步重新生成名称召回索引的 `end_to_end` 实验。`rho=1.0` 的精确匹配基线会对每个候选给出相同的零分，validation 分数只有一个桶，阈值取 `+inf`、test 输出空集（recall 0），不能把这种退化解读为区分能力。
 
 ### 5.2 主对比（全候选集合评估）
 
-本节是**正式的全候选库实体解析主对比**：6 个方法（5 个独立基线 + Full Model）对每个测试 query 逐一评分全部 3,260 个候选，再按 validation 阈值输出候选集合。负例是该 query 的完整候选库中未被 gold mapping 标注的 candidate；评估的是“一个 query 最终返回哪些 candidate”的集合质量。
+本节是**正式的全候选库实体解析主对比**：5 个方法（4 个独立基线 + Full Model）对每个测试 query 逐一评分全部 3,260 个候选，再按 validation 阈值输出候选集合。负例是该 query 的完整候选库中未被 gold mapping 标注的 candidate；评估的是“一个 query 最终返回哪些 candidate”的集合质量。
 
 每格为 **pair-level（micro）** Precision / Recall / F1（%），不是 query-level 指标。
 
@@ -687,11 +683,12 @@ py code/run_pipeline.py --config configs/task_a.yaml --stages baselines
 | Fellegi-Sunter | 94.58 / 98.70 / 96.60 | 92.77 / 47.39 / 62.73 | 68.10 / 17.17 / 27.43 | 4.03 / 88.70 / 7.72 |
 | BM25F | 89.90 / 94.78 / 92.28 | 88.19 / 45.43 / 59.97 | 40.08 / 21.09 / 27.64 | 8.72 / 37.39 / 14.14 |
 | BGE-M3 | 85.91 / 96.74 / 91.00 | 76.28 / 41.96 / 54.14 | 30.40 / 16.52 / 21.41 | 6.10 / 38.48 / 10.54 |
-| Ditto (Chinese RoBERTa) | 92.77 / 97.61 / 95.13 | 91.95 / 47.17 / 62.36 | 9.51 / 31.96 / 14.66 | 0.05 / 6.30 / 0.11 |
 
 rho=0 时最强基线为 Fellegi-Sunter（F1 96.60），Full Model 为 96.71；rho=0.3 时最强基线为 Fellegi-Sunter（F1 62.73），Full Model 为 77.81；rho=0.6 时最强基线为 BM25F（F1 27.64），Full Model 为 62.06；rho=1.0 时最强基线为 BM25F（F1 14.14），Full Model 为 50.16。
 
-需要说明：`rho=1.0` 时名称列全部为 0，规则基线的 validation 分数只有一个桶，阈值取 `+inf`，test 输出空集（recall 0、F1 0）；Fellegi-Sunter 仍能依靠区县/街道/类型等非名称字段工作（P 4.03、R 88.70、F1 7.72）；Ditto 几乎不输出（recall 6.30%）。该档比较以 F1 为准。Ditto 与 Full Model 的专项对比（含把 POI/行政地理证据直接输入 Ditto 的重训版）见 §6。
+需要说明：`rho=1.0` 时名称列全部为 0，规则基线的 validation 分数只有一个桶，阈值取 `+inf`，test 输出空集（recall 0、F1 0）；Fellegi-Sunter 仍能依靠区县/街道/类型等非名称字段工作（P 4.03、R 88.70、F1 7.72）。该档比较以 F1 为准。
+
+任务A 的 LLM 短名单条件基准已并入第 6 章开头的 **表 6-1**（第二块）；该块采用 Full Model top-100 短名单、100 validation 选阈值，不能与本表全库主对比逐项比较。完整协议与限制见表 6-1 下方。
 
 ### 5.3 消融
 
@@ -720,7 +717,7 @@ rho=0 时最强基线为 Fellegi-Sunter（F1 96.60），Full Model 为 96.71；r
 
 阈值是什么？模型输出的是概率，而不是true false，需要一个分界点把连续分数切成“预测为正/负”。把 validation 完整候选集的分数放进 20,000 个桶，第一个桶装下0 ~ 1/20000之间的分数，第二个桶装下0.00005 ~ 0.00010之间的分数，累计正负例数量，从高到低计算每个切点的F1值，选 F1 最大的切点作为 τ；test 上 score ≥ τ 判正、score < τ 判负。
 
-> **单桶 / 全答退化：** 如果 validation 的所有分数落在同一个桶（例如 rho=1.0 且名称列全 0 的规则基线），或者最大 F1 切点把 validation 的全部候选都收进来（“全答”最优，例如 B 的 Ditto rho=0.6），都视为没有可区分的工作点，阈值取 `+inf`，test 输出空集（recall 0、F1 0），而不是用“全答”制造 recall=1 的假象。
+> **单桶 / 全答退化：** 如果 validation 的所有分数落在同一个桶（例如 rho=1.0 且名称列全 0 的规则基线），或者最大 F1 切点把 validation 的全部候选都收进来（“全答”最优），都视为没有可区分的工作点，阈值取 `+inf`，test 输出空集（recall 0、F1 0），而不是用“全答”制造 recall=1 的假象。
 
 **各 rho 的选定阈值与工作点（Full Model）**
 
@@ -760,59 +757,38 @@ rho=0 时最强基线为 Fellegi-Sunter（F1 96.60），Full Model 为 96.71；r
 - `rho=0` 指不遮蔽名称；其余 rho 在训练、validation 和 test 数据中按实体哈希规则遮蔽。
 - 固定候选库实验未改变候选召回，所以不能替代 `end_to_end` 名称遮蔽召回实验。
 - A 查询侧没有独立地址字段；Full Model 与 E1 的差异只来自两维行政中心特征。
-- 主对比中的外部基线不使用 POI 外部资产，这是 Full Model 的优势来源之一，不能把基线落后全部归因于模型结构；§6 的 Ditto + GEO 重训版使用该资产。
+- 主对比中的外部基线不使用 POI 外部资产，这是 Full Model 的优势来源之一，不能把基线落后全部归因于模型结构；表 6-1 中的 Ditto + GEO 重训版使用该资产。
 
 ## 6 深度学习模型、大模型与 Full Model 在任务A上的专项对比
 
-### 6.1 两个 Ditto 变体
+**表 6-1 任务A 的 Code-AutoML、LLM 直接打分与 Ditto+GEO 汇总（原表 6.7-1、5.2-1 合并；每格 P/R/F1，%）**
 
-主对比（§5.2）中的 Ditto 只使用文本字段（名称/地址/区县/街道/类型），不使用 POI 外部资产。为回答“把 POI/行政地理证据直接输入 Ditto 能否超过 Full Model”，补充一个**重训版**：
-
-| 变体 | 输入 | 是否使用外源资产 |
-|---|---|---|
-| Ditto（文本版） | 名称/地址/区县/街道/类型字段 | 否 |
-| Ditto + GEO（重训版） | 文本字段 + GEO 证据 token | 是（与 Full Model 同一套） |
-| Full Model | 16 维特征（文本/结构/POI/行政/行政中心） | 是 |
-
-GEO 证据 token 包括：`area`（区县匹配）、`street`（街道匹配）、`coord`（坐标可用）、`trust`（坐标可信）、`pdist`（POI 距离分档）、`pdistmatch`（POI 区县匹配）、`type`（类型匹配）、`adist`（行政中心距离分档）、`asame`（行政中心一致）。Ditto + GEO 在每个 rho 下用同一套遮蔽训练对（8,454 条）重训 3 epochs，其余训练配置与 Ditto 文本版一致。
-
-### 6.2 结果
-
-| rho | Ditto 文本版 | Ditto + GEO（重训） | Full Model | GEO − Full |
+| 方法 | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
 |---|---:|---:|---:|---:|
-| 0 | 95.13 | 96.38 | **96.71** | −0.33 |
-| 0.3 | 62.36 | 51.36 | **77.81** | −26.45 |
-| 0.6 | 14.66 | 61.34 | **62.06** | −0.72 |
-| 1.0 | 0.11 | 57.44 | 50.16 | +7.28 |
+| **LLM 自行决定（全库候选；§6.7）** | | | | |
+| Full Model（§5.2） | 94.59 / 98.91 / 96.71 | 94.14 / 66.30 / 77.81 | 95.91 / 45.87 / 62.06 | 98.10 / 33.70 / 50.16 |
+| GPT-6 Sol 写程序 | 94.59 / 98.91 / 96.71 | 90.98 / 72.39 / **80.63** | 89.49 / 53.70 / **67.12** | 90.17 / 45.87 / **60.81** |
+| DeepSeek V4.1-Flash 写程序 | 94.25 / 99.78 / **96.94** | 94.03 / 65.00 / 76.86 | 95.98 / 41.52 / 57.97 | 97.22 / 30.43 / 46.36 |
+| Qwen3.5-4B 写程序 | 94.59 / 98.91 / 96.71 | 93.36 / 58.04 / 71.58 | 80.20 / 34.35 / 48.10 | 80.47 / 22.39 / 35.03 |
+| **LLM 直接打分（top-100 短名单；§5.2）** | | | | |
+| Full Model（同短名单对照） | 93.12 / 100.00 / 96.44 | 94.06 / 65.43 / 77.18 | 95.48 / 41.30 / 57.66 | 未跑 |
+| DeepSeek V4.1-Flash | 93.84 / 99.35 / 96.52 | 90.03 / 60.87 / 72.63 | 81.25 / 23.64 / 36.62* | 未跑 |
+| GPT-6 Sol | 51.62 / 97.17 / 67.42 | 43.12 / 25.22 / 31.82 | 15.58 / 7.83 / 10.42 | 未跑 |
+| Qwen3.5-2B（本地部署；100 val 子集） | 77.38 / 74.35 / 75.83 | 2.33 / 72.46 / 4.51 | 2.11 / 18.43 / 3.78 | 未跑 |
+| **传统深度学习模型** | | | | |
+| Ditto + GEO外源数据 | 94.56 / 98.26 / 96.38 | 56.36 / 47.17 / 51.36 | 89.21 / 46.74 / 61.34 | 89.04 / 42.39 / 57.44 |
 
-rho=1.0 的差异不作为优势结论：该档是名称完全缺失的压力测试边界，F1 差异主要来自单一全局阈值下的工作点不同（见 5.3）。
+**协议与限制（合并表）**
 
-rho=1.0 的明细（两种方法的 precision/recall 取舍）：
+- **第一块（Code-AutoML，§6.7）**：任务A全库候选（每 query 3,260），4 档 rho，validation+test 全库重训/推理，阈值只用 validation，test 只汇报；每模型最终只采用 1 个有效程序，未做 10 次尝试均值/最好值选择；DeepSeek 程序由当前会话生成、未走外部 API。Code-AutoML 的推理者是生成程序（本次为 GBDT），不是 LLM 直接逐对判定，不能据此声称 LLM 直接判定更强；详见 §6.7。
+- **第二块（LLM 直接打分，§5.2）**：每个 query 先取 Full Model top-100 短名单，listwise K=100；validation 取 100 个随机 query 选阈值，test 为 432 个；只跑 rho=0/0.3/0.6，rho=1.0 未跑。短名单 gold 召回上限（test 432 / validation 100）：rho=0 为 100/100，rho=0.3 为 96.4/98.0，rho=0.6 为 94.6/97.0。带 `*` 的 DeepSeek rho=0.6 只完成 50/432 test（余额耗尽），不能当作完整 benchmark。
+- **GPT-6 Sol 退化输出**：100 个候选同分的常数输出，test 为 7/432（rho=0）、80/432（rho=0.3）、77/432（rho=0.6）；validation 为 0/100、21/100、24/100。rho=0 的 validation F1=97.12 与 test F1=67.42 落差明显，稳定性不足，不建议作为正式结论。
+- **Qwen3.5-2B 本地补充**：完整运行使用 433 validation + 432 test × 3 rho，共 2,595 次，实测累计 13.8 小时（平均 19.1 秒/次），无 API 费用。表中为与其他 LLM 行同协议采用 100 validation 子集选阈值（test F1 75.83 / 4.51 / 3.78）；改用全部 433 validation 时，test P/R/F1 为 77.30 / 74.78 / 76.02、2.33 / 69.78 / 4.50、2.18 / 51.96 / 4.18（rho=0/0.3/0.6）。Qwen 额外加了“概率最多两位小数”的格式约束；test 常数输出 47/432、158/432、222/432，validation 53/433、162/433、231/433；高遮蔽下 precision 仅约 2%，即使只看非常数 query，rho=0.3/0.6 的 F1 也只有 5.87/5.46。结论：Qwen3.5-2B 在名称遮蔽的 listwise 场景下不可用。
+- **第三块（Ditto + GEO，外源证据；传统深度学习模型）**：这是判别式深度匹配模型（Chinese RoBERTa + GEO token），属于传统深度学习模型，与生成式 LLM 的直接打分不同，也不是 Code-AutoML；使用全库 3,260 候选、4 档 rho、test 432。它直接使用外源 POI/行政地理证据，因此单独列为一类；把它并在“LLM 直接打分”里会混淆生成式大模型与判别式深度模型的类别。
 
-| 方法 | Precision | Recall | F1 | 覆盖率 | 正例误拒率（越低越好） |
-|---|---:|---:|---:|---:|---:|
-| Ditto + GEO | 89.04 | 42.39 | 57.44 | 46.1% | 53.9% |
-| Full Model | 98.10 | 33.70 | 50.16 | 35.4% | 64.6% |
+### 6.5 扩展到大模型基线的成本与时间预算（含初步实测）
 
-### 6.3 解读
-
-- **真实场景下 Ditto 不如 Full Model**：rho=0 / 0.3 / 0.6 三档（名称仍可部分或全部使用的常规条件）Full Model 的 F1 分别为 96.71 / 77.81 / 62.06，均高于 Ditto 文本版（95.13 / 62.36 / 14.66）和加入 GEO 证据的重训版（96.38 / 51.36 / 61.34）；rho=0.6 时 Ditto + GEO 只差 0.72 个百分点，但仍未超过。
-- **rho=1.0 的“反超”不能作为优势**：该档是名称完全缺失的压力测试边界，真实业务数据中几乎不会出现两侧都没有名称、只能依靠地理证据判断的情况，因此不代表可用场景。该档 F1 差异也不是判别能力差异，而是单一全局阈值下的工作点不同：Full Model 覆盖率为 35.4%（正例误拒率 64.6%），Ditto + GEO 覆盖率为 46.1%（误拒率 53.9%），前者偏保守、后者多输出；再加上单 seed，不能据此声称 Ditto 更强。
-- **分数融合不奏效（补充实验）**：把 Ditto 概率与 Full Model 概率做线性加权或逻辑堆叠，最好只在 rho=0 提升 +0.02、rho=0.3 提升 +0.15；rho=0.6 / 1.0 的权重完全落到 Full Model 上。说明 Ditto 的文本信号与 Full Model 的特征高度重叠。
-
-### 6.4 结论与边界
-
-真实场景（rho=0 / 0.3 / 0.6）下 Ditto 不如 Full Model，原因可归纳为三点：
-
-1. **输入形态与归纳偏置不匹配**：真实场景的决定性证据是数值型地理/行政证据（POI 距离、距离分档、区县/街道匹配、行政中心距离与一致性、坐标可信度），Full Model 用 16 维数值特征 + GBDT 直接分裂；Ditto 只能把这些证据序列化成文本 token，损失数值精度与顺序信息，还要从小样本中自行学习阈值关系。
-2. **训练样本不足**：Ditto 仅用 8,454 个 pair、3 epochs 从预训练权重微调，远未饱和；Full Model 的 16 维特征已注入领域知识（名称规范化、等价区县、街道键、距离分档），GBDT 在同样的小数据上即可稳定工作。
-3. **名称遮蔽后主信号消失**：rho=0.6 时 Ditto 文本版从 95.13 跌到 14.66；加入 GEO token 后回升到 61.34，说明深模型确实能用地理证据，但仍低于 Full Model 的 62.06；rho=0.3 时训练不稳（51.36 低于文本版的 62.36），进一步说明小样本下深模型不如 GBDT 稳定。
-
-rho=1.0 的边界结果由阈值/覆盖率差异造成、且场景不真实，不作为 Ditto 的优势主张；Ditto + GEO 为补充实验，不计入 §5 主对比的 32 个组合（结果目录 `code/ditto_geo_results/`）。
-
-### 6.5 扩展到大模型基线的成本与时间预算（尚未运行）
-
-§6.1–6.4 的对照对象是 Ditto；若要回答“是否比 GPT/Claude 类大模型更强”，还需增加 LLM 基线。**benchmark 若运行，按全库候选**（任务A 3,260 个 / 任务B 区县阻断后平均 1,134 个），用 listwise（一个 query 一次调用看全部候选），不做 top-100 截断。**生产**上为了降本，才由 Full Model 的全库打分排序取 top-100 短名单（该短名单对 LLM 有利，相当于把 Full Model 认为最像的候选直接交给对手）；在该短名单上，rho=0.3 / 0.6 / 1.0 的 gold 召回分别为 96.4% / 94.6% / 93.9%（本机缓存复算，432 个 test query 的 macro），K=50 / K=200 的对应上限为 94.4/90.6/89.2% 与 98.4/97.2/96.9%；K=100 是上限与成本的折中。K=100 时每个 query 有 3,160 个候选不进 prompt，但其中漏掉的 gold 只有约 17–29 个 pair（460 个 gold 中），其余是负例；短名单指标是条件于 top-100 的，不能与 §5 全库结果直接比较。下表只估算生产（listwise，K=100）成本；全库 benchmark 的成本见下面“全库 benchmark（listwise）”条目。
+若要回答“是否比 GPT/Claude 类大模型更强”，还需增加 LLM 基线。**benchmark 若运行，按全库候选**（任务A 3,260 个 / 任务B 区县阻断后平均 1,134 个），用 listwise（一个 query 一次调用看全部候选），不做 top-100 截断。**生产**上为了降本，才由 Full Model 的全库打分排序取 top-100 短名单（该短名单对 LLM 有利，相当于把 Full Model 认为最像的候选直接交给对手）；在该短名单上，rho=0.3 / 0.6 / 1.0 的 gold 召回分别为 96.4% / 94.6% / 93.9%（本机缓存复算，432 个 test query 的 macro），K=50 / K=200 的对应上限为 94.4/90.6/89.2% 与 98.4/97.2/96.9%；K=100 是上限与成本的折中。K=100 时每个 query 有 3,160 个候选不进 prompt，但其中漏掉的 gold 只有约 17–29 个 pair（460 个 gold 中），其余是负例；短名单指标是条件于 top-100 的，不能与 §5 全库结果直接比较。下表只估算生产（listwise，K=100）成本；全库 benchmark 的成本见下面“全库 benchmark（listwise）”条目。
 
 为避免和“基线模型”混淆，本节把上线后的全量口径称为**生产**：全部业务 query（任务A 8,782 个，任务B 28,101 个），每个 query 用 K=100 短名单；**基准版不在此表**。
 
@@ -821,12 +797,12 @@ rho=1.0 的边界结果由阈值/覆盖率差异造成、且场景不真实，�
 - **固定成本与重复系数**：A+B 统一视图 6.8 万条、每条约 60 tokens，一次性读完约 4.1M tokens（在 1M 上下文下不可行，只作信息量下界；按低价档计约 $0.4–0.6）。实际计费 = 信息量 × 重复系数 × 单价：生产 listwise 每个 query 只发一次候选列表，任务A 生产 1.35 亿 input tokens（8,782×15,400）、A+B 生产 5.68 亿（36,883×15,400）；全库 listwise 任务A 约 43.0 亿（8,782×48.97 万）、A+B 约 90.9 亿。所以数据本身是固定的，贵的是“重复比较”；可控杠杆是 K、listwise、prompt caching（重复前缀部分按 1/6–1/50 计价）和模型单价。token 数仍随 tokenizer 略有差异，实际以 API 返回的 usage 为准。
 - **为什么不能把全部记录放进一次会话**：任务A+B 的统一记录约 6.8 万条（A 12,042 + B 56,202；把 B 原始两表也算上约 12 万条），按每条约 60 tokens 计，输入约 4M tokens，已超过常见 1M 上下文；若把 A+B 全部候选对（A 2,863 万 + B 区县阻断约 3,187 万对）的判断结果压成输出，需要数千万 tokens，远超 384K 输出上限。更关键的是，这是 all-pairs 判定而不是逐行标注，模型无法在一次前向里可靠完成百万级比较，也拿不到可算 P/R/F1 的逐对分数。
 - **直接输入第2章数据集会怎样**：把统一视图 6.8 万条一次性输入（约 4.1M tokens）不可行；按 query 输入候选列表就是 listwise；若直接输入 pairs_test.csv（A 1,835 + B 16,700 对），按 query 分组做 listwise（A 432 query、B 4,175 query，每 query 约 4 个候选）约 460 万 input tokens、费用约 $0.5–0.8，但候选集从 3,260 个缩到约 4 个，F1 不可与 §5 的全库结果比较，只能作为“受限候选集”的 LLM 基线并明确标注；把 pairs_train（A 8,454 + B 78,880 对）当训练集做微调则是另一种基线，微调后推理仍按生产公式计费。若只是想避免逐对调用，可以只把 6.8 万条记录各编码一次（embedding 约 4.1M tokens、$0.1–0.5），再用向量相似度匹配；但这属于 BGE-M3 那类 bi-encoder，不是 LLM 判定，§5 已有该基线。
-- **listwise 的调用与成本**：把一个 query 的 100 个候选放进同一个 prompt，调用数 = query 数：任务A生产 8,782 次、任务B生产 28,101 次、A+B 生产 36,883 次；单次 prompt 约 1.54 万 tokens（含系统，K=100，当前模板）。listwise 有位置偏差和漏判，需要打乱顺序并用 id 映射；8GB 本地 9B 装不下 1.54 万 tokens（KV cache 超显存），本地模型需更大显存或更小 K。全库 listwise（每 query 3,260 个候选）单次约 48.9 万 tokens，低价档任务A约 $458–1,358，技术上勉强可行，但 3,260 路一次判定的位置偏差/漏判严重，不作为主协议。完整算例见 §6.6。
+- **listwise 的调用与成本**：把一个 query 的 100 个候选放进同一个 prompt，调用数 = query 数：任务A生产 8,782 次、任务B生产 28,101 次、A+B 生产 36,883 次；单次 prompt 约 1.54 万 tokens（含系统，K=100，当前模板）。listwise 有位置偏差和漏判，需要打乱顺序并用 id 映射；8GB 本地 9B 装不下 1.54 万 tokens，4B 实测可装（24k context，约 3.8GB 显存），9B 需更大显存或更小 K。全库 listwise（每 query 3,260 个候选）单次约 48.9 万 tokens，低价档任务A约 $458–1,358，技术上勉强可行，但 3,260 路一次判定的位置偏差/漏判严重，不作为主协议。完整算例见 §6.6。
 - **单次请求（listwise，K=100）**：约 15,400 input tokens（系统约 306 + 用户约 15,095，含 100 个候选及 GEO 证据）+ 约 1,000 output tokens，关闭思考模式；若开启思考，输出 token 会大幅增加，费用与耗时同比例上升。
-- **价格与耗时**：API 以美元计价、本地电费以人民币计价；API 价格为 2026-12 公开价，耗时按 16 并发、15 s/次（listwise）估算（实际受 RPM 限制，Batch 约 24 h）；本地耗时按 RTX 4060 Laptop 8GB 实测带宽（155 GB/s）估算；电费按 ¥0.6/kWh、100 W 计，不含 GPU 折旧。
+- **价格与耗时**：API 以美元计价、本地电费以人民币计价；API 价格为 2026-12 公开价，耗时按 16 并发、15 s/次（listwise）估算（实际受 RPM 限制，Batch 约 24 h）；本地耗时按 RTX 4060 Laptop 8GB 实测带宽（155 GB/s）估算；电费按 ¥0.6/kWh、100 W 计（4B listwise 实测功耗约 91–120 W），不含 GPU 折旧。
 - 两表只含成本与时间（表 6.5-2 另含本地执行时间），**不含精度**；实际模型 ID、价格与可用性以运行日为准，需连同温度、max_tokens、思考开关一起记录。
 
-**表 6.5-1 赛道一：LLM 直接打分（listwise，生产口径，K=100；API 费用为 USD；本地 8GB 只标可行性）**
+**表 6.5-1 赛道一：LLM 直接打分（listwise，生产口径，K=100；API 费用为 USD；本地 8GB 标可行性/电费）**
 
 | 方案 | 部署 | listwise 生产 A+B 费用 | listwise 生产 A+B 耗时 |
 |---|---|---:|---:|
@@ -841,10 +817,10 @@ rho=1.0 的边界结果由阈值/覆盖率差异造成、且场景不真实，�
 | Claude Haiku 5.5（$0.10/$0.50） | API | **$75.2** | ≈10 h |
 | DeepSeek V4.1-Flash（谷时） | API | **$107** | ≈10 h |
 | Qwen3.5-9B IQ4_XS | 本地 4060 8GB | 不可行 | 不可行 |
-| Qwen3.5-4B Q4_K_M | 本地 4060 8GB | 未测 | 未测 |
+| Qwen3.5-4B Q4_K_M | 本地 4060 8GB | ≈¥16–20（电费） | ≈300 h（实测 29.3 s/次） |
 | Qwen3.5-2B Q4 | 本地 4060 8GB | 未测 | 未测 |
 
-> 时间按 16 并发、15 s/次（listwise）估算；实际受 RPM 限制，Batch 约 24 h。本地 8GB 9B 因 1.54 万 tokens 超显存不可行，4B/2B 需实测。
+> 时间按 16 并发、15 s/次（listwise）估算；实际受 RPM 限制，Batch 约 24 h。本地 8GB 9B 因 1.54 万 tokens 超显存不可行；4B 已实测（A test 3 个 query、rho=0、K=100 短名单）：listwise prompt 约 11,500 tokens、输出约 1,500 tokens，稳态 29.2–29.3 s/次（首次 189.4 s，含 72.4 s 加载），100/100 个候选解析成功；按 36,883 次外推约 300 h（12.5 天）、电费约 ¥16–20（91–120 W）。2B 已做 3 档短名单 benchmark（2,595 次，平均 19.1 秒/次），但精度不可用；生产口径未测。
 
 **表 6.5-2 赛道二：LLM 写程序（代码合成；输入 schema + 20 个训练样例，输出一段程序）**
 
@@ -852,27 +828,29 @@ rho=1.0 的边界结果由阈值/覆盖率差异造成、且场景不真实，�
 |---|---:|---:|---:|---|---|
 | GPT-6 Luna | **$0.0011** | **$0.011** | 约 5–15 min | 分钟–小时 | 低价档 |
 | Claude Haiku 5.5 | **$0.0011** | **$0.011** | 约 5–15 min | 分钟–小时 | 低价档 |
-| DeepSeek V4.1-Flash 谷时 | **$0.0015** | **$0.015** | 约 5–15 min | 分钟–小时 | |
+| DeepSeek V4.1-Flash 谷时 | **$0.0015** | **$0.015** | 约 5–15 min | 约 9 min（4 rho，外推） | 本次由当前 deepseek-flash 会话生成，未走 API；费用仍为 API 估算 |
 | GPT-4.1 | $0.0196 | $0.196 | 约 5–15 min | 分钟–小时 | |
 | GPT-5 | $0.0198 | $0.198 | 约 5–15 min | 分钟–小时 | |
-| GPT-6 Sol | $0.0226 | $0.226 | 约 5–15 min | 分钟–小时 | |
+| GPT-6 Sol | $0.013（实测 5,014 in/308 out） | $0.13 | ≈1.4 min（实测 8.6 s/次） | 约 4 min（4 rho，外推） | 1 次生成；代码合成 |
 | Claude Sonnet 5.5 | $0.0226 | $0.226 | 约 5–15 min | 分钟–小时 | |
 | Claude Opus 5.5 | $0.0452 | $0.452 | 约 5–15 min | 分钟–小时 | |
 | GPT-6 Astra | $0.113 | $1.13 | 约 5–15 min | 分钟–小时 | |
 | GPT-4 legacy | $0.204 | $2.04 | 约 5–15 min | 分钟–小时 | 不建议 |
-| Qwen3.5-9B/4B 本地 | $0 | $0 | 约 15–20 min | 分钟–小时 | 需本机跑代码生成 |
+| Qwen3.5-4B 本地（Q4_K_M） | $0 | $0 | ≈1.1 min（稳态 6.3 s/次；含首次加载约 3.7 min） | 约 14 min（4 rho，外推） | 4B 实测；9B 未跑 |
 
 > 生成耗时按单次 30–90 s（API）/ 90–120 s（本地 9B）估、10 次尝试；假设关闭思考，开启则更长，且不含排队/限流等待。本地执行耗时取决于程序是否向量化（分钟–小时）。表 6.5-2 的生成费用与数据规模无关；程序在本地跑全库不花 token，但花计算时间（特征计算/训练/推理）。程序若只是规则，测的是规则归纳；程序若在本地用 pairs_train 训练模型，则是代码合成/AutoML，**不是** LLM 逐对判定，必须分开报告。生成程序需在沙箱中运行：禁止联网、禁止调用 LLM API、禁止读取 test label、禁止复用现有 Full Model；10 次尝试含重试/修复，实际次数和 token 以运行记录为准。
+
+> 本次实测（标注“实测/外推”的行）：GPT-6 Sol 单次 8.6 s、5,014 in/308 out、约 $0.013；Qwen3.5-4B 首次 165.7 s（含 72.4 s 加载与首次预热），重复调用稳态 6.3 s/次；DeepSeek 程序由当前 deepseek-flash 会话生成，未走外部 API。本地执行（A validation+test 全库 2.8199M 对/rho）：GPT-6 Sol 1.9–3.0 s、DeepSeek 3.8–7.9 s、Qwen3.5-4B 8.0–11.1 s；按 60.5M 对、4 rho 线性外推约 3.7/9.4/13.6 min。精度结果与完整说明见 §6.7。
 
 - **低价档可负担**：GPT-6 Luna / Claude Haiku / DeepSeek V4.1-Flash 的 listwise 生产 A+B 为 $75–107；GPT-5 / GPT-6 Sol / Claude Sonnet / Opus 为 $1,079–3,010；GPT-4 legacy 与 GPT-6 Astra 为 $7,524–19,253。
 - **本地 8GB 只能部署 Qwen3.5 9B/4B/2B 的 4bit**；DeepSeek V4.1-Flash 是 552B MoE（4bit 仍需 270GB+ 显存），不能本地部署，只能作为 API 基线。
 - **全库 benchmark（listwise）**：A 每 query 3,260 个候选时单次约 48.9 万 tokens，B 区县全池 1,134 个约 17.1 万；按 validation+test 的 4 档 rho 估算（A 865 query、B 500+500 子样本），A 约 $181–268、A+B 约 $253–375（Luna / DeepSeek 谷时）；只有 1M 上下文模型能装，且 3,260 路一次判定的质量需先验证。
 - **Full Model 参考**：不调用外部 LLM 服务，全库打分在单机上是分钟级、边际成本近 0；两表只比较 LLM 基线，两者的时间/费用不可直接相加。
-- **组合预算（生产 listwise，K=100）**：三个低价 API 的 A+B 生产费用约 $258（可并行，约 10 h）；本地 8GB 9B 装不下 listwise（4B/2B 未测），本地模型若要保留需更大显存或更小 K。若租 4090，可再测 9B/4B 的 listwise。
+- **组合预算（生产 listwise，K=100）**：三个低价 API 的 A+B 生产费用约 $258（可并行，约 10 h）；本地 8GB 9B 装不下 listwise，4B 已实测（≈300 h，见上表），2B 生产未测（短名单 benchmark 精度不可用）；本地模型若要保留需更大显存或更小 K。若租 4090，可再测 9B 的 listwise。
 
-### 6.6 Listwise 单次调用的计算示例（示例数值，尚未运行）
+### 6.6 Listwise 单次调用的计算示例（示例数值，非模型实测输出）
 
-§6.5 的 listwise 口径是：一个 query 的全部 K 个候选放进同一个 prompt，模型一次返回 K 个概率；之后按同一套 validation 阈值和集合指标。下面用任务 A 的一个真实 test query 走一遍。**模型返回的概率是示例值，不是实测结果**；query 与候选记录来自现有数据。为便于阅读，例子取 K=5；**正式协议是 K=100**（任务A全库 3,260、任务B区县阻断平均 1,134），K=100 时 prompt 约 15,400 tokens，计算方式与下面完全一样。
+§6.5 的 listwise 口径是：一个 query 的全部 K 个候选放进同一个 prompt，模型一次返回 K 个概率；之后按同一套 validation 阈值和集合指标。下面用任务 A 的一个真实 test query 走一遍。**模型返回的概率是示例值，不是实测结果**；query 与候选记录来自现有数据。为便于阅读，例子取 K=5；**正式协议是 K=100**（任务A全库 3,260、任务B区县阻断平均 1,134），K=100 时通用估算 prompt 约 15,400 tokens（Qwen3.5-4B 的 tokenizer 实测约 11.5k），计算方式与下面完全一样。
 
 **（1）query 与 top-5 候选（示例用；正式 K=100）**
 
@@ -963,9 +941,26 @@ K=5 的这一次调用约 1,095 input + 60 output tokens；K=100 约 15,400 inpu
 
 - 候选顺序用固定 seed 打乱，避免模型偏爱前面的候选；输出 `id` 映射回 candidate_id；
 - 模型漏掉某个 id 或返回重复 id 时按解析失败处理（重试一次或记 0 分），错误率入表；
-- 8GB 本地 9B 装不下 1.54 万 tokens；本地模型要做 listwise 需更大显存或更小 K；listwise 作为 hosted API 的方案，先做精度与稳定性验证；
+- 8GB 本地 9B 装不下 1.54 万 tokens；4B 实测可装（24k context）且 K=100 解析成功；2B 已做 3 档短名单 benchmark、精度不可用，生产未测；本地 listwise 作为正式方案仍需更大显存或更小 K；hosted API 方案先做精度与稳定性验证；
 - `match` 字段只作辅助，阈值和指标用 `probability`。
 
+
+### 6.7 LLM 写程序（Code-AutoML）的初步实测（任务A，待复核）
+
+按表 6.5-2 的“输入 schema + 20 个训练样例，输出一段程序”口径，用同一份 prompt 让三个模型分别写 `match_prob(x_train, y_train, x_test)`。程序允许在函数内用 `pairs_train` 训练模型（Code-AutoML），只使用 numpy、lightgbm 和标准库；在任务A的 validation+test 全库（3,260 候选）上按 4 档 rho 分别重训/推理，阈值只由 validation 的 20,000 桶直方图确定，test 只汇报；协议与 §5.2 相同。每个模型最终采用 1 个有效程序，未做 10 次尝试的均值/最好值选择；Qwen3.5-4B 另做一次重复调用用于测速。GPT-6 Sol 首版使用 `LGBMClassifier`，因环境未装 sklearn 未运行，修正提示词后重新生成（首版费用未计入）；DeepSeek 首版同样因 sklearn 不可用改为原生 `lgb.train`（机械改写）。表 6-1 第一块均为修正后的有效程序版本。DeepSeek V4.1-Flash 的程序由当前 deepseek-flash 会话直接生成，未走外部 API。Code-AutoML 任务A 的结果（原表 6.7-1）已并入第 6 章开头的 **表 6-1**（第一块），不再单列；该表的 Full Model 为 §5.2 的全库结果，GPT-6 Sol / DeepSeek / Qwen3.5-4B 为各自生成的程序在全库上的结果。
+
+生成与本地执行实测（A validation+test 全库 2.8199M 对/rho）：
+- **GPT-6 Sol**：输入 5,014 tokens（其中 3,328 cached；Provider 额外注入了约 3,465 tokens 的系统消息）、输出 308 tokens，单次 8.6 s；按 $2/$10 约 $0.013/次，10 次约 $0.13、1.4 min。生成程序使用 120 轮、num_leaves=15、max_depth=5、min_data_in_leaf=30、lambda_l2=2.0。
+- **Qwen3.5-4B**（本地 Q4_K_M，24k context）：输入 1,683 tokens、输出 329 tokens；首次 165.7 s（含 72.4 s 模型加载与首次预热），重复调用实测 6.3 s/次；10 次约 1.1 min（稳态）或约 3.7 min（含首次加载），电费另计。生成程序使用 500 轮、num_leaves=31、bagging_fraction=0.8。
+- **DeepSeek V4.1-Flash**：由当前 deepseek-flash 会话直接生成，未走外部 API，无法独立计量 usage 与费用；表 6.5-2 的 $0.0015 仍是 API 预算估算，不是本次账单。生成程序使用 250 轮、num_leaves=31、learning_rate=0.05。
+- **本地执行**：GPT-6 Sol 程序 1.9–3.0 s/rho（4 rho 合计 10.4 s）；DeepSeek 3.8–7.9 s/rho（26.2 s）；Qwen3.5-4B 8.0–11.1 s/rho（38.0 s）。按 60.5M 对、4 rho 线性外推约 3.7 / 9.4 / 13.6 min。
+
+**解读（重要）**：
+1. 这是**代码合成**结果，不是 LLM 直接逐对判定。获胜的 GPT-6 Sol 实际写出的是一个 LightGBM 程序，推理者是 GBDT，不是 LLM 本身；不能据此声称“GPT-6 Sol 的直接判定更强”。
+2. GPT-6 Sol 写出的程序在 rho=0.3 / 0.6 / 1.0 上分别比 Full Model 高 2.82 / 5.06 / 10.65 个 F1 点，rho=0 持平；一个合理解释是 Full Model 在名称遮蔽下正则不足/过拟合，而 LLM 选出的更浅、更少叶子、带 L2 的 GBDT 更稳。这使“LLM 写程序”成为一个必须单独报告的强基线，也提示可以把该程序的超参数拿回主 Full Model 做复核；复核前不替换主模型。
+3. DeepSeek 程序在 rho=0 略高、高遮蔽更差；Qwen3.5-4B 程序高遮蔽明显更差，说明“LLM 写程序”不是自动稳定增益。
+4. 本次每模型只有 1 次生成、只有任务A、没有 10 次尝试的均值/最好值、没有 B 任务；这些数字是**初步结果**，需重复实验和 B 任务验证后再写入结论。
+5. 本节只回答“LLM 能不能写出一个强程序”，不回答“LLM 直接逐对判定是否更强”；赛道一的 API/小模型直接打分精度尚未按全库协议运行，§6.5 目前只有成本与 Qwen3.5-4B 的测速。
 
 ## 7 任务B实验：主对比与消融
 
@@ -990,9 +985,8 @@ K=5 的这一次调用约 1,095 input + 60 output tokens；K=100 约 15,400 inpu
 | Fellegi-Sunter | 84.19 / 97.68 / 90.43 | 83.99 / 47.23 / 60.46 | 81.62 / 15.64 / 26.25 | 0.92 / 97.68 / 1.83 |
 | BM25F | 17.42 / 54.28 / 26.38 | 18.04 / 30.13 / 22.57 | 17.83 / 13.37 / 15.28 | 2.87 / 0.77 / 1.21 |
 | BGE-M3 | 84.15 / 97.68 / 90.41 | 5.59 / 55.83 / 10.16 | 1.28 / 49.84 / 2.49 | 0.92 / 97.68 / 1.83 |
-| Ditto (Chinese RoBERTa) | 57.96 / 97.60 / 72.73 | 49.90 / 49.80 / 49.85 | 0.00 / 0.00 / 0.00 | 0.38 / 1.00 / 0.55 |
 
-Ditto 行是成本受限的子样本：8,454 个训练对（A 的训练预算）+ 500 / 500 validation / test query，候选池仍为区县块；其余方法均为 4,175 query，Ditto 行不与它们直接比较。Ditto 在 rho=0.6 的 validation 最大 F1 是“全答”退化，按全答/单桶策略阈值取 `+inf`，test 输出空集（F1 0）；rho=1.0 几乎不输出。rho=1.0 时规则基线的名称列全为 0、validation 分数只有一个桶，阈值取 `+inf`，输出空集（F1 0）；Fellegi-Sunter 仍可依靠区县/街道/类型工作（P 0.92、R 97.68、F1 1.83）；该档比较以 F1 为准。BM25F / BGE-M3 / Ditto 只使用名称、地址、区县、街道、类型字段，不使用 POI 或结构特征。
+rho=1.0 时规则基线的名称列全为 0、validation 分数只有一个桶，阈值取 `+inf`，输出空集（F1 0）；Fellegi-Sunter 仍可依靠区县/街道/类型工作（P 0.92、R 97.68、F1 1.83）；该档比较以 F1 为准。BM25F / BGE-M3 只使用名称、地址、区县、街道、类型字段，不使用 POI 或结构特征。
 
 ### 7.3 消融
 
@@ -1024,8 +1018,7 @@ Ditto 行是成本受限的子样本：8,454 个训练对（A 的训练预算）
 
 1. **候选池条件指标**：B 的每个 query 只对同区县候选打分，跨区县候选被阻断；金标准 100% 同区县，因此召回率按构造为 100%，但不能外推为 28,101² 全库结果。
 2. **POI 是地址派生量**：B 的坐标来源、地址遮蔽下的泄漏边界与 E2 的解释见 §2.2.3；E2 的差异不能当作纯地理证据。
-3. **Ditto 是子样本行**：8,454 训练对 + 500 / 500 query；B 的区县池全量约 9.5M pair/rho，8GB 显存约 3h/rho，未纳入全量。Ditto 行只作深度基线参考。
-4. **BM25F / BGE 的弱表现是基线口径问题**：基线只使用文本字段，B 的完整地址前缀降低了文本区分度；若给基线使用去掉区县/街道前缀的地址后缀，结果会变强，但会偏离 A 的 `name=主字段` 口径。
+3. **BM25F / BGE 的弱表现是基线口径问题**：基线只使用文本字段，B 的完整地址前缀降低了文本区分度；若给基线使用去掉区县/街道前缀的地址后缀，结果会变强，但会偏离 A 的 `name=主字段` 口径。
 
 ### 7.6 复现命令与产物
 
@@ -1036,9 +1029,9 @@ py code/run_pipeline.py --config configs/task_b.yaml --stages all
 py code/merge_b_results.py
 ```
 
-任务 B 的数据源、区县阻断候选池、22 维 schema、6 个模型配置（1 个规则 + 5 个学习）、遮蔽比例、Ditto 的 8,454/500 预算、阈值和输出目录全部在 `configs/task_b.yaml`。
+任务 B 的数据源、区县阻断候选池、22 维 schema、5 个模型配置（1 个规则 + 4 个学习）、遮蔽比例、阈值和输出目录全部在 `configs/task_b.yaml`。
 
-产物：`code/b_assets_v1/`（split manifest、pairs_train/validation/test、feature manifest）；`code/b_results_v2/`（22 维主表、消融、`b_main_comparison.csv`、`b_ablation.csv`、`b_full_candidate_comparison_all.csv`、query sets 与 `VERIFY.txt`）；`code/b_baseline_results/`（四个基线）；`数据/任务B外源数据/`（B 的 POI 与行政区划资产）。
+产物：`code/b_assets_v1/`（split manifest、pairs_train/validation/test、feature manifest）；`code/b_results_v2/`（22 维主表、消融、`b_main_comparison.csv`、`b_ablation.csv`、`b_full_candidate_comparison_all.csv`、query sets 与 `VERIFY.txt`）；`code/b_baseline_results/`（三个基线）；`数据/任务B外源数据/`（B 的 POI 与行政区划资产）。
 
 
 ## 8 代码结构
@@ -1066,8 +1059,8 @@ py code/merge_b_results.py
 | `er/full_data.py` | 旧版全库数据加载（兼容） |
 | `er/full_library.py` | 兼容层：向 `analyze_thresholds` / `run_ditto_geo` 转出 `er.eval` 辅助 |
 | `er/baselines_classic.py` | Fellegi-Sunter、BM25F 基线 |
-| `er/baselines_neural.py` | BGE-M3、Ditto 中文 RoBERTa 基线 |
-| `code/run_ditto_geo.py` | Ditto 输入注入 POI/行政地理证据的重训实验（§6） |
+| `er/baselines_neural.py` | BGE-M3 基线 |
+| `code/run_ditto_geo.py` | Ditto 输入注入 POI/行政地理证据的重训实验（表 6-1） |
 | `er/model.py`、`er/output.py` | 小样本基线打分与集合输出 |
 | `code/external/` | 外源资产重建：行政区划补全、区划表生成、复核清单、资产合并与命中率评估 |
 | `code/er/b_data.py` | 任务 B 数据适配：合并表读取、gold、同址簇 split、22 维成对特征 |

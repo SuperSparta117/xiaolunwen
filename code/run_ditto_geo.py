@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
-"""严格版实验：Ditto 输入中加入 POI / 行政地理特征后重训。
+"""Ditto + GEO 重训实验：在 Ditto 输入中加入 POI / 行政地理特征。
 
-与 Ditto 基线（仅文本字段）对比的唯一差别：
 - 每个 pair 追加一段 GEO 证据 token（区县/街道匹配、POI 距离分档、POI 区县匹配、
   坐标可用/可信、行政中心距离分档、行政中心一致、类型匹配）；
 - 这些证据来自与 Full Model 完全相同的外源资产与特征定义，不额外引入信息。
 
 训练：每个 rho 下用同一套遮蔽训练对重训；
 评估：与全库协议一致（validation 定阈值，test 汇报）。
-结果写到 code/ditto_geo_results/，不写入 README。
+结果写到 code/ditto_geo_results/，汇总见表 6-1。
 """
 from __future__ import annotations
 

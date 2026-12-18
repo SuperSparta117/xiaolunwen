@@ -63,10 +63,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "candidate_pool": None,
     },
     "baselines": {
-        "methods": ["fs", "bm25f", "bge", "ditto"],
+        "methods": ["fs", "bm25f", "bge"],
         "normalization": "minmax",
         "model_type": "baseline",
-        "ditto": {"train_limit": None, "query_limit": None},
     },
     "scoring": {"mode": "disk", "batch_size": 256, "cache_dir": ""},
     "output": {
