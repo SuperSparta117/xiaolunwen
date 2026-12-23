@@ -20,7 +20,7 @@ features:
 assets:
   split_seeds: [13, 29, 47, 71, 101]
   split_ratios: [0.7, 0.15, 0.15]
-  split_version: split-v1
+  split_version: split-v2
   negative_ratio: 3
   candidate_source: full
 

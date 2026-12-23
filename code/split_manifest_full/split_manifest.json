@@ -1,8 +1,8 @@
 {
-  "split_version": "split-v1",
+  "split_version": "split-v2",
   "task_id": "A",
   "mapping_file": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\A_mission_匹配映射_v2.csv",
-  "mapping_sha256": "8a4bee5c0d9dbf3d15041e346f055495a59d3b9198b7e4f3877a1ee1a8e7caa5",
+  "mapping_sha256": "9d8130ccd1ec9ac9869bd474f73698f4e872b545502c2170a00d5042c55e95a7",
   "mapping_limit": null,
   "seeds": [
     13,
@@ -17,11 +17,11 @@
     "test": 0.15
   },
   "counts": {
-    "mapping_rows_read": 3026,
-    "gold_pair_rows": 3026,
+    "mapping_rows_read": 3037,
+    "gold_pair_rows": 3037,
     "connected_components": 2879,
     "query_entities": 2883,
-    "candidate_entities": 3022
+    "candidate_entities": 3033
   },
   "seed_manifests": {
     "13": {
@@ -38,7 +38,7 @@
       "candidate_counts": {
         "train": 2111,
         "validation": 451,
-        "test": 460
+        "test": 471
       },
       "query_splits": {
         "1704428247587983362": "train",
@@ -5947,7 +5947,18 @@
         "8e6da9c45c58258c4a3fb2f02c18a580": "validation",
         "abdc060671737d0971871fd3319f8e4c": "train",
         "b03055853ed13e319d0c8afe3880191b": "train",
-        "a7f2e8b65299df6b5ac692f88f5d97d0": "test"
+        "a7f2e8b65299df6b5ac692f88f5d97d0": "test",
+        "dcd065aa58345e5f76d090c6a4f94198": "test",
+        "dd9de12d882b123b1f268dcad039c7fc": "test",
+        "f5db0604bb8e7846d9ac7ff297e10fbb": "test",
+        "8bf10357c1932bfb02cdaf3b92b56746": "test",
+        "d3d43407d1bac26fabf2c211e535d88d": "test",
+        "2b663aa32f9ec148690a23d8ffb725b3": "test",
+        "5af823d23150f9297c5d848c7dbe189f": "test",
+        "75fbf56f7fbdf794615f19bcfb3e0c09": "test",
+        "af74c1c5b4247ccc174838901ea031a2": "test",
+        "d530407f3bdf0114b94ad34fabf849f7": "test",
+        "d9df8de874ac248b4c85329524811ae5": "test"
       }
     },
     "29": {
@@ -5962,9 +5973,9 @@
         "validation": 433
       },
       "candidate_counts": {
-        "test": 460,
-        "train": 2107,
-        "validation": 455
+        "test": 462,
+        "train": 2115,
+        "validation": 456
       },
       "query_splits": {
         "1704428247587983362": "test",
@@ -11873,7 +11884,18 @@
         "8e6da9c45c58258c4a3fb2f02c18a580": "train",
         "abdc060671737d0971871fd3319f8e4c": "train",
         "b03055853ed13e319d0c8afe3880191b": "train",
-        "a7f2e8b65299df6b5ac692f88f5d97d0": "train"
+        "a7f2e8b65299df6b5ac692f88f5d97d0": "train",
+        "dcd065aa58345e5f76d090c6a4f94198": "validation",
+        "dd9de12d882b123b1f268dcad039c7fc": "train",
+        "f5db0604bb8e7846d9ac7ff297e10fbb": "train",
+        "8bf10357c1932bfb02cdaf3b92b56746": "test",
+        "d3d43407d1bac26fabf2c211e535d88d": "test",
+        "2b663aa32f9ec148690a23d8ffb725b3": "train",
+        "5af823d23150f9297c5d848c7dbe189f": "train",
+        "75fbf56f7fbdf794615f19bcfb3e0c09": "train",
+        "af74c1c5b4247ccc174838901ea031a2": "train",
+        "d530407f3bdf0114b94ad34fabf849f7": "train",
+        "d9df8de874ac248b4c85329524811ae5": "train"
       }
     },
     "47": {
@@ -11888,9 +11910,9 @@
         "validation": 432
       },
       "candidate_counts": {
-        "train": 2117,
+        "train": 2126,
         "test": 456,
-        "validation": 449
+        "validation": 451
       },
       "query_splits": {
         "1704428247587983362": "train",
@@ -17799,7 +17821,18 @@
         "8e6da9c45c58258c4a3fb2f02c18a580": "train",
         "abdc060671737d0971871fd3319f8e4c": "train",
         "b03055853ed13e319d0c8afe3880191b": "train",
-        "a7f2e8b65299df6b5ac692f88f5d97d0": "train"
+        "a7f2e8b65299df6b5ac692f88f5d97d0": "train",
+        "dcd065aa58345e5f76d090c6a4f94198": "train",
+        "dd9de12d882b123b1f268dcad039c7fc": "validation",
+        "f5db0604bb8e7846d9ac7ff297e10fbb": "validation",
+        "8bf10357c1932bfb02cdaf3b92b56746": "train",
+        "d3d43407d1bac26fabf2c211e535d88d": "train",
+        "2b663aa32f9ec148690a23d8ffb725b3": "train",
+        "5af823d23150f9297c5d848c7dbe189f": "train",
+        "75fbf56f7fbdf794615f19bcfb3e0c09": "train",
+        "af74c1c5b4247ccc174838901ea031a2": "train",
+        "d530407f3bdf0114b94ad34fabf849f7": "train",
+        "d9df8de874ac248b4c85329524811ae5": "train"
       }
     },
     "71": {
@@ -17814,9 +17847,9 @@
         "test": 432
       },
       "candidate_counts": {
-        "train": 2104,
+        "train": 2114,
         "validation": 460,
-        "test": 458
+        "test": 459
       },
       "query_splits": {
         "1704428247587983362": "train",
@@ -23725,7 +23758,18 @@
         "8e6da9c45c58258c4a3fb2f02c18a580": "validation",
         "abdc060671737d0971871fd3319f8e4c": "train",
         "b03055853ed13e319d0c8afe3880191b": "train",
-        "a7f2e8b65299df6b5ac692f88f5d97d0": "train"
+        "a7f2e8b65299df6b5ac692f88f5d97d0": "train",
+        "dcd065aa58345e5f76d090c6a4f94198": "train",
+        "dd9de12d882b123b1f268dcad039c7fc": "test",
+        "f5db0604bb8e7846d9ac7ff297e10fbb": "train",
+        "8bf10357c1932bfb02cdaf3b92b56746": "train",
+        "d3d43407d1bac26fabf2c211e535d88d": "train",
+        "2b663aa32f9ec148690a23d8ffb725b3": "train",
+        "5af823d23150f9297c5d848c7dbe189f": "train",
+        "75fbf56f7fbdf794615f19bcfb3e0c09": "train",
+        "af74c1c5b4247ccc174838901ea031a2": "train",
+        "d530407f3bdf0114b94ad34fabf849f7": "train",
+        "d9df8de874ac248b4c85329524811ae5": "train"
       }
     },
     "101": {
@@ -23741,8 +23785,8 @@
       },
       "candidate_counts": {
         "validation": 455,
-        "train": 2110,
-        "test": 457
+        "train": 2115,
+        "test": 463
       },
       "query_splits": {
         "1704428247587983362": "validation",
@@ -29651,7 +29695,18 @@
         "8e6da9c45c58258c4a3fb2f02c18a580": "validation",
         "abdc060671737d0971871fd3319f8e4c": "test",
         "b03055853ed13e319d0c8afe3880191b": "train",
-        "a7f2e8b65299df6b5ac692f88f5d97d0": "test"
+        "a7f2e8b65299df6b5ac692f88f5d97d0": "test",
+        "dcd065aa58345e5f76d090c6a4f94198": "train",
+        "dd9de12d882b123b1f268dcad039c7fc": "train",
+        "f5db0604bb8e7846d9ac7ff297e10fbb": "train",
+        "8bf10357c1932bfb02cdaf3b92b56746": "train",
+        "d3d43407d1bac26fabf2c211e535d88d": "train",
+        "2b663aa32f9ec148690a23d8ffb725b3": "test",
+        "5af823d23150f9297c5d848c7dbe189f": "test",
+        "75fbf56f7fbdf794615f19bcfb3e0c09": "test",
+        "af74c1c5b4247ccc174838901ea031a2": "test",
+        "d530407f3bdf0114b94ad34fabf849f7": "test",
+        "d9df8de874ac248b4c85329524811ae5": "test"
       }
     }
   },
@@ -29662,8 +29717,8 @@
     "unknown_queries_assigned": false
   },
   "output_file": {
-    "path": "split_manifest_full\\split_entities.csv",
-    "rows": 5905,
-    "sha256": "3a80e79fdb82b202e34485cd9c9e3f4a960d1e84bc64da7ea541e24b6ab601a2"
+    "path": "code\\split_manifest_full\\split_entities.csv",
+    "rows": 5916,
+    "sha256": "06cb2e71fc028e73cab08fb5fe4ea613d74841fe4f903a2bd7a2ebd67494b77f"
   }
 }

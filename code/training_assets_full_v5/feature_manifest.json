@@ -6,12 +6,12 @@
   "source_hashes": {
     "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\A_物业处_的目标输出数据：小区基础信息数据.sql": "cbdaf60043b8ae85be0821bc922a40bcb0ceaa3492bb08da29e7c00cede85b34",
     "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\A_房屋交易中心_合并数据.csv": "98436e59b2e36a8f75eb7e1f19d74e3b97f835171b833d7d90b88d0857bec9ae",
-    "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\A_mission_匹配映射_v2.csv": "8a4bee5c0d9dbf3d15041e346f055495a59d3b9198b7e4f3877a1ee1a8e7caa5",
-    "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\外源数据\\asset1_poi_coord.csv": "431406807c171fcbc41e710ec276af1a4669ee40f07374c33cf042df43f259f4",
-    "code\\split_manifest_full\\split_manifest.json": "838058706cd17ccee4e3b3e9aa7ece736288f091f740e55dc81793dabb83b071"
+    "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\A_mission_匹配映射_v2.csv": "9d8130ccd1ec9ac9869bd474f73698f4e872b545502c2170a00d5042c55e95a7",
+    "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\任务A外源数据\\asset1_poi_coord.csv": "431406807c171fcbc41e710ec276af1a4669ee40f07374c33cf042df43f259f4",
+    "code\\split_manifest_full\\split_manifest.json": "950c07bb567d5c57ded5fb113a58b9b10be81a2a78bec1d73166ae17ad4912a2"
   },
   "poi": {
-    "asset": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\外源数据\\asset1_poi_coord.csv",
+    "asset": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\任务A外源数据\\asset1_poi_coord.csv",
     "sha256": "431406807c171fcbc41e710ec276af1a4669ee40f07374c33cf042df43f259f4",
     "all_records": 12042,
     "indexed_records": 12042,
@@ -306,11 +306,11 @@
       "登记区县缺失(高德=潼南区)": 1
     }
   },
-  "positive_pairs": 3026,
+  "positive_pairs": 3037,
   "negative_pairs_by_split": {
     "train": 6340,
     "validation": 1336,
-    "test": 1375
+    "test": 1402
   },
   "split_files": {
     "pairs_train.csv": {
@@ -322,8 +322,8 @@
       "sha256": "e2b03b18d83298b49a7134446793b99fc3888abb06cf7abcb70555dc9bf39878"
     },
     "pairs_test.csv": {
-      "rows": 1835,
-      "sha256": "025696c40d82418b87b3fbc0fc8d82dd797decb5a767d62c20219f20c9584408"
+      "rows": 1873,
+      "sha256": "0bbb2d8b3a2be73410363a2327c209a6aa0028b2ee279605a2f93e236fa0de8a"
     }
   },
   "feature_fields": [
@@ -353,7 +353,7 @@
   ],
   "admin_center": {
     "feature": true,
-    "asset": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\外源数据\\asset2_admin_geo.csv",
+    "asset": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\任务A外源数据\\asset2_admin_geo.csv",
     "sha256": "4a2f1dc75ab428da5cfca7335b5a03dd7a9b9ead540c24ae1556dc4568321758",
     "rows": 1094,
     "indexed_units": 1034,
@@ -391,19 +391,19 @@
         "distance_m_median_negative": 6289.0
       },
       "test": {
-        "pairs": 1835,
-        "resolved": 1835,
+        "pairs": 1873,
+        "resolved": 1873,
         "unresolved": 0,
         "resolved_rate": 1.0,
-        "same_ratio_positive": 0.9174,
-        "same_ratio_negative": 0.3796,
+        "same_ratio_positive": 0.9193,
+        "same_ratio_negative": 0.3759,
         "distance_m_median_positive": 0.0,
-        "distance_m_median_negative": 6155.7
+        "distance_m_median_negative": 6164.7
       }
     }
   },
   "external_used_for_label_review": {
-    "source_file": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\外源数据\\regeo_fangjiao.jsonl",
+    "source_file": "C:\\Users\\liuming\\Documents\\MyVscodeProject\\xiaolunwen\\数据\\任务A外源数据\\regeo_fangjiao.jsonl",
     "seed_responses": 878,
     "pair_overlap_by_split": {
       "train": {
@@ -417,9 +417,9 @@
         "negative": 424
       },
       "test": {
-        "pairs": 591,
+        "pairs": 598,
         "positive": 143,
-        "negative": 448
+        "negative": 455
       }
     }
   },
