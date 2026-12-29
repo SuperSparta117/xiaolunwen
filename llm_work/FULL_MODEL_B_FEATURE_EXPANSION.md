@@ -1,0 +1,98 @@
+# Full Model B feature-expansion test
+
+Date: 2026-12-28. Task B only.
+
+**Adopted outcome:** the DeepSeek-34 internal + 10 external variant (44
+features) is now the main Task B Full Model. The original 22-dimensional
+Full Model, its ablation table, and the GPT-25 expansion are retained only as
+legacy/experimental references; README §6.2, §6.3, §6.4 and §7.1-2 use the 44
+dimensional Full Model.
+
+## Question
+
+If Full Model B keeps its ten external features and uses the internal source
+fields selected by the two clean-protocol programs, does it become stronger
+than the original B 22-dimensional Full Model?
+
+## Feature sets tested
+
+- **Base22**: original Full Model B: 16 base + 6 B structure fields.
+  Contains 10 external POI/admin-center features and 6 internal structure
+  fields.
+- **GPT-25 internal + 10 external (35 features)**: the 25 features computed by
+  the GPT-6 Sol B program, plus the Full Model's ten external features.
+  The old six internal base features were not added again.
+- **DeepSeek-34 internal + 10 external (44 features)**: the 34 features
+  computed by the DeepSeek V4.1-Flash B program, plus the same ten external
+  features. The old six internal base features were not added again.
+
+All internal features come from the two cleaned B side tables
+(`B_query_records.csv` / `B_candidate_records.csv`); no test gold label was
+used for training. The external ten are the Full Model's own POI/admin-center
+features. When the query or candidate is name-masked, the generated-code
+address features are zeroed, matching the two B programs' masking behavior.
+The external features are not masked.
+
+## Protocol
+
+- B train pairs: the existing generated B training pairs.
+- B validation/test: all 4,206 validation queries and 4,175 test queries,
+  using the district-blocked candidate pool.
+- Same LightGBM parameters as the original Full Model B configuration
+  (`code/configs/task_b.yaml`): 300 rounds with early stopping, validation
+  threshold; test used only for reporting.
+- Pair-level P/R/F1.
+- Base22 reproduced the existing Table 7.1-2 values exactly
+  (95.75 / 64.61 / 45.89 / 38.93), which is a pipeline check.
+- Validation/test feature arrays had 4,657,246 / 4,734,788 rows.
+
+## Results (P/R/F1, %)
+
+| Feature set | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
+|---|---:|---:|---:|---:|
+| Base22 (22) | 92.67 / 99.04 / 95.75 | 60.46 / 69.37 / 64.61 | 37.95 / 58.04 / 45.89 | 31.93 / 49.87 / 38.93 |
+| GPT-25 internal + 10 external (35) | 96.82 / 99.83 / 98.30 | 75.24 / 79.62 / 77.37 | 61.81 / 67.33 / 64.45 | 56.35 / 60.77 / 58.48 |
+| DeepSeek-34 internal + 10 external (44) | 99.40 / 100.00 / 99.70 | 89.82 / 86.01 / 87.87 | 83.90 / 77.87 / 80.77 | 63.88 / 94.61 / 76.27 |
+
+F1 gains over base22:
+
+| Feature set | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
+|---|---:|---:|---:|---:|
+| GPT-25 + external | +2.55 | +12.76 | +18.56 | +19.55 |
+| DeepSeek-34 + external | +3.95 | +23.26 | +34.88 | +37.34 |
+
+## Interpretation
+
+1. Adding more internal B source fields improves the Full Model substantially,
+   especially after name masking (rho=0.6/1.0).
+2. DeepSeek's 34-feature set plus external features is stronger than GPT's
+   25-feature set plus external features at all four rho values.
+3. This does **not** mean 34 is the theoretical limit: it is one selected
+   feature set. Full Model with nearly all legitimate B internal fields may
+   improve further, but needs feature selection/ablation and regularization.
+4. The comparison uses legitimate internal B fields plus Full Model's external
+   fields. No external feature was given to the GPT/DeepSeek generated-program
+   rows. No test label was used for fitting or threshold selection.
+
+## Ablation of the adopted 44-dimensional Full Model
+
+| Variant | rho=0 F1/cov/hit | rho=0.3 | rho=0.6 | rho=1.0 |
+|---|---:|---:|---:|---:|
+| Full Model 44 | 99.70 / 100.00 / 100.00 | 87.87 / 86.06 / 86.01 | 80.77 / 77.96 / 77.87 | 76.27 / 94.61 / 94.61 |
+| E1 remove admin center (42) | 99.70 / 100.00 / 100.00 | 87.89 / 86.08 / 86.04 | 80.83 / 78.08 / 77.99 | 76.29 / 94.63 / 94.63 |
+| E2 remove POI (36) | 99.69 / 99.98 / 99.98 | 82.07 / 97.27 / 97.27 | 72.81 / 94.13 / 94.13 | 69.90 / 93.29 / 93.29 |
+| E3 remove LightGBM (exact rule) | 90.73 / 100.00 / 100.00 | 61.07 / 49.99 / 48.29 | 26.25 / 17.29 / 15.64 | 0.00 / 0.00 / 0.00 |
+| E4a remove DS structure group (33) | 99.22 / 99.43 / 99.43 | 76.79 / 88.55 / 88.53 | 63.15 / 81.77 / 81.77 | 59.50 / 78.01 / 78.01 |
+
+Filled cells are F1 / coverage / positive-hit (%); E3 is the unchanged exact
+rule baseline. E4a removes the 11 DeepSeek features for the legacy six
+structure fields (year/floors/manager/builder/owner/status).
+
+## Artifacts
+
+- Experiment script: `.audit_work/llm_exp/full_model_expanded_b.py`
+- Sharded feature builder: `.audit_work/llm_exp/full_model_expanded_b_shard.py`
+- Combine script: `.audit_work/llm_exp/full_model_expanded_b_combine.py`
+- Full metrics: `.audit_work/llm_exp/full_model_ext_b/comparison.json`
+- Ablation metrics: `.audit_work/llm_exp/full_model_ext_b/ablation_comparison.json`
+- Feature matrices: `.audit_work/llm_exp/full_model_ext_b/features/`
