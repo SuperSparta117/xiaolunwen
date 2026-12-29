@@ -83,10 +83,40 @@ F1 gains over base22:
 | E2 remove POI (36) | 99.69 / 99.98 / 99.98 | 82.07 / 97.27 / 97.27 | 72.81 / 94.13 / 94.13 | 69.90 / 93.29 / 93.29 |
 | E3 remove LightGBM (exact rule) | 90.73 / 100.00 / 100.00 | 61.07 / 49.99 / 48.29 | 26.25 / 17.29 / 15.64 | 0.00 / 0.00 / 0.00 |
 | E4a remove DS structure group (33) | 99.22 / 99.43 / 99.43 | 76.79 / 88.55 / 88.53 | 63.15 / 81.77 / 81.77 | 59.50 / 78.01 / 78.01 |
+| E5 remove all external (34) | 99.69 / 99.98 / 99.98 | 82.05 / 97.25 / 97.25 | 72.80 / 94.13 / 94.13 | 69.90 / 93.32 / 93.32 |
 
 Filled cells are F1 / coverage / positive-hit (%); E3 is the unchanged exact
 rule baseline. E4a removes the 11 DeepSeek features for the legacy six
-structure fields (year/floors/manager/builder/owner/status).
+structure fields (year/floors/manager/builder/owner/status). E5 is the same
+DeepSeek-34 internal feature set with LightGBM and no external features.
+
+## Feature richness vs LightGBM/HGB
+
+The DeepSeek B generated program used HGB on DS-34 with no external features,
+but its `_train_model` used `mask_name=False` for training while inference
+masked addresses. GPT B masked training. A corrected HGB run was made on the
+same DS-34 features with address masking in training as well:
+
+| Method | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
+|---|---:|---:|---:|---:|
+| DeepSeek B HGB (34 internal, no external; unmasked training) | 99.34 | 76.00 | 60.03 | 53.78 |
+| LightGBM (34 internal, no external; masked training) | 99.69 | 82.05 | 72.80 | 69.90 |
+| HGB (34 internal, no external; masked training) | 99.70 | 82.06 | 72.79 | 69.93 |
+| LightGBM (34 internal + 10 external) | 99.70 | 87.87 | 80.77 | 76.27 |
+
+LightGBM and HGB are essentially identical when they use the same features
+and the same training mask protocol. The apparent ~16-point advantage over
+DeepSeek's HGB code was therefore mostly a training/inference address-mask
+mismatch in the generated code, not a LightGBM-vs-HGB library difference.
+At rho=1.0, the 22.49-point Full44-versus-DeepSeek-code gap decomposes into
+about 16.15 points from that mask mismatch and 6.34 points from the ten
+retained external features. B uses the same 78,880 training pairs, so the
+remaining gain comes from feature schema rather than more training rows.
+
+LightGBM/HGB library choice is not the new advantage. The new advantage is
+the 44-dimensional feature schema (34 B internal fields plus 10 external
+features), correct train/inference masking, and the external features kept
+exclusively by Full Model.
 
 ## Artifacts
 
@@ -95,4 +125,5 @@ structure fields (year/floors/manager/builder/owner/status).
 - Combine script: `.audit_work/llm_exp/full_model_expanded_b_combine.py`
 - Full metrics: `.audit_work/llm_exp/full_model_ext_b/comparison.json`
 - Ablation metrics: `.audit_work/llm_exp/full_model_ext_b/ablation_comparison.json`
+- Matched masked-training HGB comparison: `.audit_work/llm_exp/full_model_ext_b/hgb_masked_comparison.json`
 - Feature matrices: `.audit_work/llm_exp/full_model_ext_b/features/`
