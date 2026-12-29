@@ -99,19 +99,32 @@ same DS-34 features with address masking in training as well:
 
 | Method | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
 |---|---:|---:|---:|---:|
-| DeepSeek B HGB (34 internal, no external; unmasked training) | 99.34 | 76.00 | 60.03 | 53.78 |
-| LightGBM (34 internal, no external; masked training) | 99.69 | 82.05 | 72.80 | 69.90 |
-| HGB (34 internal, no external; masked training) | 99.70 | 82.06 | 72.79 | 69.93 |
+| DeepSeek B HGB (34 internal, no external; unmasked training, first 1,000 pairs only) | 99.34 | 76.00 | 60.03 | 53.78 |
+| LightGBM (34 internal, no external; masked training, full 78,880 pairs) | 99.69 | 82.05 | 72.80 | 69.90 |
+| HGB (34 internal, no external; masked training, full 78,880 pairs) | 99.70 | 82.06 | 72.79 | 69.93 |
+| DeepSeek B HGB (34 internal, no external; repaired pagination + masks, direct rerun) | 99.39 | 81.21 | 71.80 | 69.04 |
 | LightGBM (34 internal + 10 external) | 99.70 | 87.87 | 80.77 | 76.27 |
 
-LightGBM and HGB are essentially identical when they use the same features
-and the same training mask protocol. The apparent ~16-point advantage over
-DeepSeek's HGB code was therefore mostly a training/inference address-mask
-mismatch in the generated code, not a LightGBM-vs-HGB library difference.
-At rho=1.0, the 22.49-point Full44-versus-DeepSeek-code gap decomposes into
-about 16.15 points from that mask mismatch and 6.34 points from the ten
-retained external features. B uses the same 78,880 training pairs, so the
-remaining gain comes from feature schema rather than more training rows.
+LightGBM and HGB are essentially identical in the controlled full-data,
+masked-training experiment (99.69–69.90 versus 99.70–69.93). The apparent
+~16-point advantage over DeepSeek's original HGB code was not a
+LightGBM-vs-HGB library difference: the generated code asked for 5,000-row
+training pages although the tool caps a page at 1,000 rows, so it trained on
+only the first 1,000 of 78,880 pairs and also used unmasked training. After
+fixing pagination and masks, the direct DeepSeek code rerun is
+99.39 / 81.21 / 71.80 / 69.04, still about 0.3–0.9 below LightGBM; that
+residual is implementation-level, not the prior 16-point gap.
+
+At rho=1.0, the original 53.78 run improved to 69.04 after the pagination
+and training-mask fixes (15.26 points); the controlled full-data HGB result
+is 69.93. The main table's DeepSeek B row now uses the direct repaired code
+(99.39 / 81.21 / 71.80 / 69.04), so the Full44 gap is
+0.31 / 6.66 / 8.97 / 7.23 (the controlled same-feature HGB gap is
+0.00 / 5.81 / 7.98 / 6.34). The remaining difference is mainly the ten
+external features plus less than one point of code-implementation residual.
+The original 99.34 / 76.00 / 60.03 / 53.78 result is retained here as the
+historical as-generated code record, not the current main-table row. B uses
+the same 78,880 training pairs, so no extra training rows were introduced.
 
 LightGBM/HGB library choice is not the new advantage. The new advantage is
 the 44-dimensional feature schema (34 B internal fields plus 10 external

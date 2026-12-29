@@ -41,7 +41,7 @@
 
 统一视图固定为 10 个字段（`id` / `name` / `area` / `street` / `address` / `type` / `lng` / `lat` / `coords_trust` / `poi_district`），两个任务、两侧同构。`id` 只用于追踪与 mapping，不进入模型特征；`lng` / `lat` / `coords_trust` / `poi_district` 来自 §2.2.1 的 asset1，只有两侧坐标都可信时才计算距离与分档。
 
-A 的查询侧 SQL 没有地址列，`address` 恒空；房交没有街道列，`street` 取面坐标质心 regeo 的 `township`（见 §2.2.1 支线）。B 两侧的 `name` 都是完整房屋地址，`address` 留空。B 的记录另外携带 6 个结构字段（建成年份、层数、管理单位、建设单位、所属单位、业务状态），不进入统一视图，只用于 B 的结构匹配维度（§2.4）。
+A 的查询侧 SQL 没有地址列，`address` 恒空；房交没有街道列，`street` 取面坐标质心 regeo 的 `township`（见 §2.2.1 支线）。B 两侧的 `name` 都是完整房屋地址，`address` 留空。B 的记录还携带源表结构字段（建成年份、层数、管理单位、建设单位、所属单位、业务状态）；主模型 44 维中的结构组使用这些字段（§2.4）。
 
 ### 2.2 外源注入
 #### 2.2.1 两条注入线
@@ -279,20 +279,7 @@ py code/build_pair_features.py \
 | 15 | admin_center_distance_m | 两侧行政中心球面距离（米）除以 2000，上限 10 | 未解析记 -1；只在两侧解析成功时可用 |
 | 16 | admin_center_same | 两侧解析到同一行政单元 → 1 | 单元 = 等价区县类 + 规范化行政原名 |
 
-**B 任务旧 22 维：6 个结构字段（17–22；legacy）**
-
-旧 B 22 维在这 16 维基础上再追加 6 个源表结构字段的匹配特征；这 6 维是旧 B schema 独有，A 没有对应源字段。当前 44 维主模型改用 DeepSeek B 的 34 个内部特征（包含更丰富的结构字段）+ 10 个外源特征，见 §6.1：
-
-| # | 特征 | B 源字段（征收处 / 奥格） | 怎么算 | 备注 |
-|---|---|---|---|---|
-| 17 | year_match | 建成年份 `EL` / `R` | 两侧字段都非空且完全相等 → 1 | 当前为字符串精确匹配 |
-| 18 | floors_match | 层数 `EK` / `Q` | 同上 | 当前为字符串精确匹配 |
-| 19 | manager_match | 管理单位 `EJ` / `O` | 同上 | 组织名未做后缀归一化 |
-| 20 | builder_match | 建设单位 `EI` / `M` | 同上 | 缺失时记 0 |
-| 21 | owner_match | 所属单位 `ER` / `BC` | 同上 | 组织名未做后缀归一化 |
-| 22 | status_match | 业务状态 `EC` / `DF` | 同上 | 类别精确匹配 |
-
-旧 22 维实现是去掉首尾空格后的精确相等（`int(bool(left and right and left == right))`），没有做年份/层数的数值归一化，也没有做组织名相似度或“有限公司/有限责任公司”后缀归一化；因此 `"2000"` 与 `"2000.0"` 在旧实现中会判 0。B 的 28,101 条同行 gold 上，这 6 个字段在非空值上基本逐字相等；这是旧 22 维 schema 的行为。当前 44 维主模型的结构组按 DeepSeek B 特征实现，E4a 的定义也相应改为 DS 结构组（11 个特征），不能再套用旧的 6 个 `*_match`。
+任务 B 的主模型特征口径见 §2.4。
 
 **4.** 按三个维度组合候选：先按 POI 距离升序（query 坐标周围 9 个网格、最近 30 个），再按名字相似度name_similarity降序，最后同区县兜底；三段是按优先级首尾相接的一条队列，先来的先筛掉，后来的不用；POI 距离近的行够多时，文本和区县通道对结果没有任何贡献。
 **5.** 取前 3 条（3 × gold 数 = 3 × 1 = 3），写成 3 行 label=0、provenance=constructed_negative、match_type=full_hard_negative。
@@ -330,31 +317,30 @@ py code/build_pair_features.py \
 | 验证集 `pairs_validation.csv` | 16,824 行 | 正例 4,206 + 负例 12,618；同址簇 4,072；选阈值 |
 | 测试集 `pairs_test.csv` | 16,700 行 | 正例 4,175 + 负例 12,525；同址簇 4,072；只汇报 |
 | **合计** | **112,404 行** | 正例 28,101 + 负例 84,303；正例合计等于 §2.2.3 的金标准 28,101 |
-| 特征维度 | 22 维（legacy；当前主模型 44 维见 §6.1） | 旧 22 维：源表 16 个维度 + 6 个计算维度；44 维主模型另见 §6.1 |
-| 文件列数 | 29 列（legacy） | 7 个元数据列 + 旧 22 维特征 |
-| `feature_manifest.json` | — | 只记旧 29 列字段白名单、工作簿与 POI 资产及三份 pairs 的 SHA-256、负例政策、`split_seed=13`、`negative_ratio=3`；不存向量 |
+| 特征维度 | 44 维 | DeepSeek B 的 34 个内部源表特征 + Full Model 原有的 10 个外源特征 |
+| 特征文件 | — | 44 维特征矩阵在 `.audit_work/llm_exp/full_model_ext_b/features/`；与上述 split/成对资产对应，不存向量于 CSV |
 
-两套资产口径：负例按 `--negative-ratio 3`（3 × gold 数）构造并按 query 去重；A 的个别 query 因同 split 候选池不足略少于 3 倍（训练 6,340 / 6,342、验证 1,336 / 1,356、测试 1,402 / 1,413），B 恰为 1:3（59,160 / 12,618 / 12,525 均为正例的 3 倍）。特征向量没有单独文件，就是三份 CSV 的后 16 / 22 列；两份 `feature_manifest.json` 只记列白名单、指纹和负例政策，不存向量。三份 pairs 与 manifest 是 §4.1–§4.2 / §6.6 旧 A/B 实验的输入；一旦重建即视为新数据版本，必须重新记录指纹。B 当前主模型的 44 维特征不是这里的 22 列 CSV，而是 `.audit_work/llm_exp/full_model_ext_b/features/` 中的独立矩阵。
+**任务 B 主模型 Full Model 使用 44 维 = DeepSeek B 的 34 个内部源表特征 + Full Model 原有的 10 个外源特征**，外部十维保留。任务 A 的主模型仍为 **16 维 = 源表 10 维 + 计算 6 维**。A/B 主模型的特征口径不同，这是 B 主协议的一部分。
 
-> **B 特征 schema 版本说明（2026-12-28）**：当前主表 Full Model 已升级为 **44 维 = DeepSeek B 的 34 个内部源表特征 + 10 个外源特征**。上面的 `code/b_assets_v1/` 22 维 CSV、`configs/task_b.yaml` 的 `base22` 和旧消融都是 legacy 对照，不再作为主结果；44 维特征矩阵、消融与主结果位于 `.audit_work/llm_exp/full_model_ext_b/`，复现方法见 §6.6 和 `llm_work/FULL_MODEL_B_FEATURE_EXPANSION.md`。
+两套资产口径：负例按 `--negative-ratio 3`（3 × gold 数）构造并按 query 去重；A 的个别 query 因同 split 候选池不足略少于 3 倍（训练 6,340 / 6,342、验证 1,336 / 1,356、测试 1,402 / 1,413），B 恰为 1:3（59,160 / 12,618 / 12,525 均为正例的 3 倍）。A 的特征向量为三份 CSV 的后 16 列；B 主模型的 44 维特征为独立矩阵，位于 `.audit_work/llm_exp/full_model_ext_b/features/`。A 的 `feature_manifest.json` 只记列白名单、指纹和负例政策，不存向量；B 的 44 维矩阵与上述 split 一起作为主实验输入。
 
 ## 3 通用适配器
 
-> 本节及以下 YAML/代码说明主要描述 **旧 22 维** B 工作流（`base22`）；当前 44 维主模型由 `.audit_work/llm_exp/full_model_expanded_b.py` 等实验脚本运行，旧配置仍可复现 legacy 结果，但不能替代 44 维主结果。详见 §6.6 与 `llm_work/FULL_MODEL_B_FEATURE_EXPANSION.md`。
+> 本节及以下 YAML/代码说明主要覆盖任务 A 的 16 维工作流、通用适配器和基线复现；任务 B 主模型的 44 维由 `.audit_work/llm_exp/full_model_expanded_b.py` 等实验脚本运行，详见 §6.6 与 `llm_work/FULL_MODEL_B_FEATURE_EXPANSION.md`。
 
 A/B 的代码边界按“数据制备 → 方法”切开：
 
-- **划分之前（数据制备）允许不同**：数据源、记录视图、金标准、候选池、负例采样、split 单位、B 的 6 个结构字段、POI 来源。这些由 `er/tasks.py` 的任务适配器和 `configs/*.yaml` 的 `data` / `assets` 段表达，不是方法差异。新增任务只需要新增 adapter 和 YAML。
+- **划分之前（数据制备）允许不同**：数据源、记录视图、金标准、候选池、负例采样、split 单位、B 的源表结构字段、POI 来源。这些由 `er/tasks.py` 的任务适配器和 `configs/*.yaml` 的 `data` / `assets` 段表达，不是方法差异。新增任务只需要新增 adapter 和 YAML。
 - **划分之后（pairs_train/validation/test 与 feature_manifest 冻结起）必须相同**：`er/features.py` 编码 → `er/runner.py` 训练/打分 → `er/eval.py` 阈值与集合指标。A/B 没有 `if task ==` 分支，差异只剩 YAML 参数和输入文件。
 
 | 项 | 任务 A | 任务 B | 载体 |
 |---|---|---|---|
 | 入口 | `run_pipeline.py --config configs/task_a.yaml` | `--config configs/task_b.yaml` | 同一脚本 |
 | 特征编码 | `er/features.py`：`pair_features` / `encode_row` / `encode_pair` | 同左 | 同一实现 |
-| schema | 16 维 | 旧 22 维（16 + 6 结构）；主模型 44 维见 §6.1 | 旧 `features.schema`；44 维为扩展实验 |
+| schema | 16 维 | 44 维（DeepSeek-34 内部 + 10 外源；§2.4） | A 用 `features.schema`；B 主模型由扩展脚本运行 |
 | 候选池模式 | full | district | `candidates.mode` |
 | 遮蔽 | 小区名两列置零 | 房屋地址文本置空（同名两列） | `masking` + 数据 |
-| 模型 | 规则 + Full/E1/E2（E3 复用规则行） | 旧配置：规则 + Full+structure/E1/E2/E3/E4a；44维主模型消融见 §6.3 | `models`（旧配置） |
+| 模型 | 规则 + Full/E1/E2（E3 复用规则行） | Full Model + E1/E2/E3/E4a；主模型消融见 §6.3 | `models` |
 | 基线 | FS/BM25F/BGE | 同三个 | `baselines` |
 | 阈值/指标 | 20,000 桶直方图、micro/macro、覆盖率、正例命中率 | 同左 | `er/eval.py` |
 | 评估元数据 | query_state / label_caveat / candidate_pool | 不同取值 | `evaluation` |
@@ -366,14 +352,14 @@ A/B 的代码边界按“数据制备 → 方法”切开：
 
 1. 读 `configs/*.yaml`，与 `DEFAULT_CONFIG` 深度合并，YAML 只写与默认值不同的项；
 2. 相对路径统一按仓库根目录解析，`data.source` 中的每个文件转成绝对路径；
-3. 校验 `task`、`features.schema`（旧配置支持 base16/base22）、`masking.fields ⊆ schema`、`models` 非空；`groups: all` 展开后与 schema 取交集（A 的 Full Model 因此不会包含 structure 组）；当前 B 44 维主模型由扩展实验脚本运行，不属于这个旧 schema 配置；
+3. 校验 `task`、`features.schema`、`masking.fields ⊆ schema`、`models` 非空；`groups: all` 展开后与 schema 取交集（A 的 Full Model 因此不会包含 structure 组）；B 44 维主模型由扩展实验脚本运行，不属于这个 YAML schema 配置；
 4. 应用命令行覆盖（`--ratios`、`--models`、`--methods`、`--output-dir`、`--seed`），再由 `--stages` 决定执行哪些阶段。
 
 | YAML 段 | 读取方 | 作用 |
 |---|---|---|
 | `task` / `data` | `pipeline_config` + `tasks.load_task` | 选 adapter、源文件、split manifest/seed、字段映射 |
 | `assets` | `assets.build_assets` | `--stages assets` 重建 split/pairs：split 比例、seeds、负例倍率、candidate_source |
-| `features` | `tasks.py` + `runner.py` | 旧配置 `schema` 决定 16/22 维；结构字段固定为 6 个 `*_match`，`structure_source` 仅作来源记录；B 44 维主模型由扩展实验脚本构造 |
+| `features` | `tasks.py` + `runner.py` | A 的 `schema` 决定 16 维；B 44 维主模型由扩展实验脚本构造 |
 | `candidates.mode` | `tasks.py` + `runner.pool_indices` | full / district，决定每个 query 的候选下标 |
 | `masking` | `runner.mask_rows` + `eval.mask_flags` | 遮蔽字段、seed、rho 列表 |
 | `models` | `runner._train_model` | 每个配置的特征组；`rule: exact` 只取 name_exact |
@@ -383,14 +369,7 @@ A/B 的代码边界按“数据制备 → 方法”切开：
 | `scoring` | 预留 | 当前统一内存矩阵；`cache_dir` / `batch_size` 暂未参与计算 |
 | `output` | `run_pipeline` / `runner` | 结果目录、comparison/manifest 文件名、query-set 命名、merge 输出 |
 
-从 A 切到旧 22 维 B 时，方法链上最关键的两个键如下（`models` 另多一个 E4a / Full+structure 配置，`evaluation` 提供评估元数据；44 维新主模型见 §6.1 与 §6.6）：
-
-```yaml
-features:   {schema: base22}          # 追加固定的 6 个结构字段
-candidates: {mode: district}           # 全库 -> 区县阻断
-```
-
-`masking.fields` 在 A/B 完全一样（都是 `name_exact`/`name_similarity` 两列），差别只是 B 的 `name` 本身就是房屋地址；`task` / `data` / `evaluation` / `output` 分别负责 adapter、评估元数据和产物路径。
+B 的区县阻断候选池由 `task_b` 适配器配置；A/B 的遮蔽字段完全一样（都是 `name_exact`/`name_similarity` 两列），差别只是 B 的 `name` 本身就是房屋地址。`task` / `data` / `evaluation` / `output` 分别负责 adapter、评估元数据和产物路径。
 
 ### 3.2 适配器如何接入
 
@@ -401,7 +380,7 @@ candidates: {mode: district}           # 全库 -> 区县阻断
 | `queries` / `candidates` | 标准化后的记录（`name`/`area`/`street`/`address`/`type`/坐标/POI/行政中心等） |
 | `gold` | `query_id -> {candidate_id}`；A 来自 mapping，B 来自同行 1:1 |
 | `validation_ids` / `test_ids` | 由 split manifest 与 gold 过滤后的评估 query |
-| `schema` / `mask_fields` / `candidate_mode` | 从旧 YAML 落到 16/22 维、遮蔽列、full/district；B 44 维主模型不经过该旧 schema |
+| `schema` / `mask_fields` / `candidate_mode` | 适配器输出的 schema、遮蔽列、full/district；B 44 维主模型由扩展脚本处理 |
 | `block_indices` | district 模式下每个 query 的候选下标；full 模式为 `None` |
 | `views()` | 预归一化的 `RecordView` 缓存，供 `encode_pair` 使用 |
 | `pool_indices()` / `pool_candidates()` / `pool_size()` | runner 取候选的唯一入口 |
@@ -524,7 +503,7 @@ def load_task_c(cfg) -> TaskData:
         validation_ids=validation_ids,
         test_ids=test_ids,
         query_splits=split["query_splits"],
-        schema=SCHEMA_16,  # 或 SCHEMA_22 / SCHEMA_C
+        schema=SCHEMA_16,  # 或 SCHEMA_C
         mask_fields=tuple(cfg["masking"]["fields"]),
         candidate_mode=cfg["candidates"]["mode"],
         block_indices=build_blocks_c(queries, candidates) if cfg["candidates"]["mode"] == "district" else None,
@@ -550,7 +529,7 @@ if cfg["task"] not in {"A", "B", "C"}:
 
 | 情况 | 要改的文件 | 说明 |
 |---|---|---|
-| C 复用 16/22 维字段 | 无 | `features.schema: base16/base22` 直接可用 |
+| C 复用 A 的 16 维字段 | 无 | `features.schema: base16` 直接可用 |
 | C 有新的源表字段 | `er/features.py` + `er/pipeline_config.py` | 新增 `SCHEMA_C`、`FIELD_GROUP`、`encode_row` 映射；schema 白名单加 `baseC` |
 | C 需要自己的 split/pairs | `er/assets.py` | 加 `build_task_c_assets(cfg)` 分支；或在外部生成后把 `data.assets_dir` 指过去 |
 | C 需要自己的报表 | 新脚本或 `merge_comparisons` | 方法链之外，不影响实验结果 |
@@ -577,7 +556,7 @@ py code/run_pipeline.py --config configs/task_c.yaml --stages merge
 
 ### 3.4 划分后的不变量
 
-- 输入契约是 `pairs_train/validation/test.csv` + `feature_manifest.json`（7 个元数据列 + 16/22 个特征列）；
+- A 的输入契约是 `pairs_train/validation/test.csv` + `feature_manifest.json`（7 个元数据列 + 16 个特征列）；B 主模型使用 44 维独立特征矩阵；
 - `er/runner.py` 只通过 `TaskData` 的 `queries` / `candidates` / `gold` / `validation_ids` / `test_ids` / `pool_indices` / `views` 取数据，不读任务名，也没有 `if task == "A/B"`；
 - 因此划分后新增任务不需要改 `runner.py` / `eval.py`；只改 `data` 段、adapter，以及 adapter 注册和 `task` 校验各一行。只有 C 引入新特征字段时才改 `features.py` 增加 schema（特征定义属于输入契约）。
 
@@ -770,11 +749,10 @@ rho=0 时最强基线为 Fellegi-Sunter（F1 97.79），Full Model 为 97.90；r
 
 ### 6.1 设置
 
-任务 B 复用任务 A 的六步流程、LightGBM 参数、validation 直方图阈值和集合指标，但主模型特征由原 22 维升级为 **44 维**，按 B 的数据形态做三处适配：
+任务 B 复用任务 A 的六步流程、LightGBM 参数、validation 直方图阈值和集合指标；主模型为 **44 维**。按 B 的数据形态做两处适配：
 
 1. **候选池改为区县阻断**：每个 test query 只对同区县的奥格记录打分，平均 1,134 条/query。B 的金标准是 28,101 行 1:1 配对，两侧区县 100% 同值，因此区县阻断的候选召回率按构造为 100%。以下指标是“区内候选池”条件指标，不是 28,101 × 28,101 全库指标。
-2. **B 没有独立小区名**：`name` 取完整房屋地址；原 22 维统一视图曾把 `address` 留空且 `address_similarity` 恒 0。新的 44 维主模型直接使用 B 两侧源表的地址列（`征收处_房屋地址` / `fwxxdz`），但按输入协议在 name 被遮蔽时把地址特征同步置零；因此这个升级没有绕过名称遮蔽。
-3. **主表 Full Model 使用 44 维**：DeepSeek B 的 34 个内部源表特征 + Full Model 原有的 10 个外源特征；外部十维仍保留，旧 22 维和 GPT-25 扩展实验不再作为主表主模型。A 仍是 16 维（源表 10 + 计算 6）；A/B 主模型的特征口径不同，这是 B 主协议的一部分。
+2. **B 没有独立小区名**：`name` 取完整房屋地址。主模型直接使用 B 两侧源表的地址列（`征收处_房屋地址` / `fwxxdz`），但按输入协议在 name 被遮蔽时把地址特征同步置零，不绕过名称遮蔽。
 
 数据与划分：28,101 条 gold；同址簇 27,147 个（393 组同址记录整簇切，防止同址跨 split 泄漏）；train / validation / test = 19,720 / 4,206 / 4,175；成对资产 78,880 / 16,824 / 16,700。rho ∈ {0, 0.3, 0.6, 1.0}，实体级 seed=42，split seed=13；阈值只由 validation 的 20,000 桶直方图确定，test 只汇报。评估为 4,175 个 test query × 平均 1,134 个候选，pair-level micro P / R / F1。
 
@@ -829,19 +807,14 @@ rho=1.0 时规则基线的名称列全为 0、validation 分数只有一个桶�
 ### 6.6 复现命令与产物
 
 ```text
-# 旧 22 维 legacy pipeline
-py code/run_pipeline.py --config configs/task_b.yaml --stages assets
-py code/run_pipeline.py --config configs/task_b.yaml --stages all
-py code/merge_b_results.py
-
-# 当前 44 维主模型（DeepSeek-34 内部 + 10 外源）
+# 主模型：44 维（DeepSeek-34 内部 + 10 外源）
 py .audit_work/llm_exp/full_model_expanded_b.py --skip-features --workers 1
 py .audit_work/llm_exp/full_model_ext_b_ablation.py
 ```
 
-任务 B 的旧数据源、区县阻断候选池、旧 22 维 schema、5 个旧模型配置、遮蔽比例、阈值和旧输出仍可在 `configs/task_b.yaml` 中复现；但当前主表 Full Model 已是 44 维，来自独立的特征扩展实验脚本，不能再由旧 `base22` 配置替代。44 维实验使用同一 split、参数、validation 阈值和 test 口径，特征与矩阵在 `.audit_work/llm_exp/full_model_ext_b/`。
+主模型使用同一 B 数据 split、区县阻断候选池、LightGBM 参数、validation 阈值和 test 口径；44 维特征与矩阵在 `.audit_work/llm_exp/full_model_ext_b/`。
 
-产物：旧 22 维主表在 `code/b_results_v2/`；当前 44 维主表、消融和特征矩阵在 `.audit_work/llm_exp/full_model_ext_b/`（`comparison.json`、`ablation_comparison.json`、`features/`）；基线仍在 `code/b_baseline_results/`；B 的 POI 与行政区划资产在 `数据/任务B外源数据/`。完整说明见 `llm_work/FULL_MODEL_B_FEATURE_EXPANSION.md`。
+产物：当前 44 维主表、消融和特征矩阵在 `.audit_work/llm_exp/full_model_ext_b/`（`comparison.json`、`ablation_comparison.json`、`features/`）；基线在 `code/b_baseline_results/`；B 的 POI 与行政区划资产在 `数据/任务B外源数据/`。完整说明见 `llm_work/FULL_MODEL_B_FEATURE_EXPANSION.md`。
 
 ## 7 深度学习模型、大模型与 Full Model 在任务A上的专项对比
 ### 7.1 实验结果
@@ -850,10 +823,11 @@ py .audit_work/llm_exp/full_model_ext_b_ablation.py
 | 方法 | rho=0 P/R/F1| rho=0.3 P/R/F1| rho=0.6 P/R/F1| rho=1.0 P/R/F1|
 |---|---:|---:|---:|---:|
 | **开放工具协议 Code-AutoML** | | | | |
-| Full Model（§5.2，旧特征协议对照） | 96.88 / 98.94 / **97.90** | 96.30 / 66.24 / **78.49** | 97.73 / 45.65 / **62.23** | 98.10 / 32.91 / **49.28** |
-| GPT-6 Sol 写程序（新工具协议） | 93.96 / 99.15 / 96.49 | 89.68 / 47.98 / 62.52 | 89.02 / 15.50 / 26.40 | 0.96 / 94.69 / 1.91 |
-| DeepSeek V4.1-Flash 写程序（新工具协议） | 93.60 / 99.36 / 96.40 | 92.59 / 47.77 / 63.03 | 97.26 / 15.07 / 26.10 | 13.00 / 8.28 / 10.12 |
-| Qwen3.5-4B 写程序（新工具协议） | 失败 | 失败 | 失败 | 失败 |
+| Full Model（16 维） | 96.88 / 98.94 / **97.90** | 96.30 / 66.24 / **78.49** | 97.73 / 45.65 / **62.23** | 98.10 / 32.91 / **49.28** |
+| GPT-6 Sol 写程序 | 93.96 / 99.15 / 96.49 | 89.68 / 47.98 / 62.52 | 89.02 / 15.50 / 26.40 | 0.96 / 94.69 / 1.91 |
+| DeepSeek V4.1-Flash 写程序| 96.08 / 98.94 / 97.49 | 89.11 / 48.62 / 62.91 | 63.49 / 16.99 / 26.80 | 4.88 / 27.39 / 8.29 |
+| Claude Opus 5 写程序 | 96.07 / 98.73 / 97.38 | 92.24 / 47.98 / 63.13 | 65.04 / 16.99 / 26.94 | 13.69 / 21.02 / 16.58 |
+| Qwen3.5-4B 写程序| 失败 | 失败 | 失败 | 失败 |
 | **LLM 直接打分（top-100 短名单；§5.2）** | | | | |
 | Full Model（同短名单对照） | 95.34 / 100.00 / 97.62 | 96.25 / 65.39 / 77.88 | 97.49 / 41.19 / 57.91 | 未跑 |
 | DeepSeek V4.1-Flash | 96.10 / 99.36 / 97.70 | 92.60 / 61.15 / 73.66 | 81.25 / 23.21 / 36.11* | 未跑 |
@@ -864,7 +838,7 @@ py .audit_work/llm_exp/full_model_ext_b_ablation.py
 
 **协议与限制（合并表）**
 
-- **第一块（开放工具协议 Code-AutoML，§7.1）**：旧 Code-AutoML 行（rho=0 四行完全相同）已删除；Full Model 行按原值保留，标记为旧特征协议对照，不属于新工具协议生成结果。新程序由 GPT-6 Sol、DeepSeek V4.1-Flash、Qwen3.5-4B 在统一干净协议下生成：同一 A/B prompt、同一工具集合、系统 prompt 为空、`tool_choice=auto`、最多 16 轮工具调用、工具结果统一截断 6,500 chars、最多 10,000 output tokens、temperature 0；模型只通过 `llm_work.source_tools` / `protocol_tools` 获取数据，test gold 隐藏，不使用 Full Model 特征矩阵/缓存。任务A全库候选（每 query 3,260），4 档 rho，validation+test 全库重训/推理，阈值只用 validation，test 只汇报；每模型一次生成、一次训练/推理，未做 10 个训练种子平均。GPT-6 Sol 和 DeepSeek 的四个 rho 均有结果；Qwen3.5-4B 的程序运行时报 `too many values to unpack`，按失败处理，不将缺失值当作有效结果。`source_tools` 单页上限提高到 1,000,000 行，以支持生成程序按页读取 SQL/CSV。新 A 程序分别使用 9 个（GPT-6 Sol）和 33 个（DeepSeek）从允许源表可构造的特征，未获得 Full Model 的 10 个外源 POI/行政中心特征；A 的遮蔽后差距主要是特征访问差异，不是模型能力结论。LLM 直接打分和 Ditto+GEO 行仍是旧协议对照，不属于本次新 Code-AutoML 生成结果。
+- **第一块（开放工具协议 Code-AutoML，§7.1）**：旧 Code-AutoML 行（rho=0 四行完全相同）已删除；Full Model 行按原值保留，是任务 A 的 16 维主模型，不属于新工具协议生成结果。新程序由 GPT-6 Sol、DeepSeek V4.1-Flash、Claude Opus 5、Qwen3.5-4B 在统一干净协议下生成：同一 A/B prompt、同一工具集合、系统 prompt 为空、`tool_choice=auto`、最多 16 轮工具调用、工具结果统一截断 6,500 chars、最多 10,000 output tokens、temperature 0；模型只通过 `llm_work.source_tools` / `protocol_tools` 获取数据，test gold 隐藏，不使用 Full Model 特征矩阵/缓存。任务A全库候选（每 query 3,260），4 档 rho，validation+test 全库重训/推理，阈值只用 validation，test 只汇报；每模型一次生成、一次训练/推理，未做 10 个训练种子平均。GPT-6 Sol、DeepSeek V4.1-Flash、Claude Opus 5 的四个 rho 均有结果；Qwen3.5-4B 的程序运行时报 `too many values to unpack`，按失败处理，不将缺失值当作有效结果。统一审计后：GPT A / DeepSeek A 的训练特征也按 query/candidate mask 遮蔽；DeepSeek A 的训练对分页按 `get_train_pairs` 的 1,000 行上限修正，避免只训练首 1,000 对；Claude A 修正了 SQL 20 列（原代码按 21 列解析）的兼容问题；所有修复只涉及协议/运行兼容性，不更换分类器或特征定义。`source_tools` 单页上限提高到 1,000,000 行，以支持生成程序按页读取 SQL/CSV。新 A 程序分别使用 9 个（GPT-6 Sol）、33 个（DeepSeek）和 8 个（Claude Opus 5）从允许源表可构造的特征，未获得 Full Model 的 10 个外源 POI/行政中心特征；A 的遮蔽后差距主要是特征访问差异，不是模型能力结论。LLM 直接打分和 Ditto+GEO 行仍是旧协议对照，不属于本次新 Code-AutoML 生成结果。
 - **第二块（LLM 直接打分，§5.2）**：每个 query 先取 Full Model top-100 短名单，listwise K=100；validation 取 100 个随机 query 选阈值，test 为 432 个；只跑 rho=0/0.3/0.6，rho=1.0 未跑。短名单 gold 召回上限（test 432 / validation 100）：rho=0 为 100/100，rho=0.3 为 96.4/98.0，rho=0.6 为 94.6/97.0。带 `*` 的 DeepSeek rho=0.6 只完成 50/432 test（余额耗尽），不能当作完整 benchmark。
 - **GPT-6 Sol 退化输出**：100 个候选同分的常数输出，test 为 7/432（rho=0）、80/432（rho=0.3）、77/432（rho=0.6）；validation 为 0/100、21/100、24/100。rho=0 的 validation F1=97.12 与 test F1=68.51 落差明显，稳定性不足，不建议作为正式结论。
 - **Qwen3.5-2B 本地补充**：完整运行使用 433 validation + 432 test × 3 rho，共 2,595 次，实测累计 13.8 小时（平均 19.1 秒/次），无 API 费用。表中为与其他 LLM 行同协议采用 100 validation 子集选阈值（test F1 76.67 / 4.63 / 3.82）；改用全部 433 validation 时，test P/R/F1 为 79.10 / 74.73 / 76.86、2.39 / 70.06 / 4.62、2.23 / 52.02 / 4.28（rho=0/0.3/0.6）。Qwen 额外加了“概率最多两位小数”的格式约束；test 常数输出 47/432、158/432、222/432，validation 53/433、162/433、231/433；高遮蔽下 precision 仅约 2%，即使只看非常数 query，rho=0.3/0.6 的 F1 也只有 5.87/5.46。结论：Qwen3.5-2B 在名称遮蔽的 listwise 场景下不可用。
@@ -874,13 +848,14 @@ py .audit_work/llm_exp/full_model_ext_b_ablation.py
 
 | 方法 | rho=0 P/R/F1| rho=0.3 P/R/F1| rho=0.6 P/R/F1| rho=1.0 P/R/F1|
 |---|---:|---:|---:|---:|
-| **开放工具协议 Code-AutoML（新生成程序；§7.1）** | | | | |
-| Full Model（DeepSeek-34内部 + 10外源；44维；主模型） | 99.40 / 100.00 /**99.70** | 89.82 / 86.01 / **87.87** | 83.90 / 77.87 / **80.77** | 63.88 / 94.61 / **76.27** |
-| GPT-6 Sol 写程序（新工具协议） | 96.81 / 99.62 / 98.19 | 94.07 / 65.01 / 76.88 | 89.68 / 43.07 / 58.19 | 87.83 / 32.31 / 47.24 |
-| DeepSeek V4.1-Flash 写程序（新工具协议） | 99.26 / 99.43 / 99.34 | 76.49 / 75.52 / 76.00 | 59.72 / 60.34 / 60.03 | 54.44 / 53.13 / 53.78 |
-| Qwen3.5-4B 写程序（新工具协议） | 失败 | 失败 | 失败 | 失败 |
+| **开放工具协议 Code-AutoML** | | | | |
+| Full Model（DeepSeek-34内部 + 10外源） | 99.40 / 100.00 /**99.70** | 89.82 / 86.01 / **87.87** | 83.90 / 77.87 / **80.77** | 63.88 / 94.61 / **76.27** |
+| GPT-6 Sol 写程序 | 96.81 / 99.62 / 98.19 | 94.07 / 65.01 / 76.88 | 89.68 / 43.07 / 58.19 | 87.83 / 32.31 / 47.24 |
+| DeepSeek V4.1-Flash 写程序| 99.28 / 99.50 / 99.39 | 70.70 / 95.38 / 81.21 | 58.05 / 94.08 / 71.80 | 54.82 / 93.22 / 69.04 |
+| Claude Opus 5 写程序 | 98.21 / 100.00 / 99.10 | 94.37 / 64.19 / 76.41 | 54.33 / 74.32 / 62.78 | 52.84 / 70.23 / 60.30 |
+| Qwen3.5-4B 写程序| 失败 | 失败 | 失败 | 失败 |
 
-表 7.1-2 的口径：任务B 的 4,175 个 test query、4,206 个 validation query，候选池为区县阻断（平均 1,134.08 候选/query），gold 为 1:1 同行配对；4 档 rho，阈值只用 B validation 选择。A 人工补录的 11 对只作用于 A；B 表使用 B 自己的 gold，未改。**B 的候选池和 gold 形态与 A 不同，表 7.1-2 不能与表 7.1-1 逐项做绝对数值比较。** Full Model 主模型现在是 **DeepSeek B 的 34 个内部源表特征 + Full Model 原有的 10 个外源特征，共 44 维**；它和旧 22 维、GPT-25+外源扩展实验使用同一 B 训练/validation/test、同一 LightGBM 参数与 validation 阈值协议，旧 22 维和 GPT-25 扩展不再列入主表。地址特征在 name 被遮蔽时同步置零，外源十维保持不变；没有使用 test 标签训练或选阈值。GPT-6 Sol 和 DeepSeek V4.1-Flash 的 Code-AutoML 行使用当前统一干净协议生成的新 B 程序；Qwen3.5-4B 的 B 程序运行时因 `数据/protocol_safe/B_query_records.csv` 相对路径不存在而报 `FileNotFoundError`，按失败处理。三者均未做 10 个训练种子平均。Code-AutoML 行分别使用 25 个（GPT-6 Sol）和 34 个（DeepSeek）B 内部特征，**没有使用任何外源 POI/行政中心特征**；与 44 维 Full Model 的特征集不同，不能把表中差异直接解释为模型能力结论。
+表 7.1-2 的口径：任务B 的 4,175 个 test query、4,206 个 validation query，候选池为区县阻断（平均 1,134.08 候选/query），gold 为 1:1 同行配对；4 档 rho，阈值只用 B validation 选择。A 人工补录的 11 对只作用于 A；B 表使用 B 自己的 gold，未改。**B 的候选池和 gold 形态与 A 不同，表 7.1-2 不能与表 7.1-1 逐项做绝对数值比较。** Full Model 主模型现在是 **DeepSeek B 的 34 个内部源表特征 + Full Model 原有的 10 个外源特征，共 44 维**；使用 B 自己的训练/validation/test、LightGBM 参数与 validation 阈值协议。地址特征在 name 被遮蔽时同步置零，外源十维保持不变；没有使用 test 标签训练或选阈值。GPT-6 Sol、DeepSeek V4.1-Flash、Claude Opus 5 的 Code-AutoML 行使用当前统一干净协议生成的新 B 程序；统一审计后，GPT B 原先已正确遮蔽，DeepSeek B 补上训练遮蔽并把训练对分页按 1,000 行上限修正（从只训练首 1,000 对恢复为全量 78,880 对），Claude B 补上候选遮蔽并按原始字符串保留科学计数法 ID。Qwen3.5-4B 的 B 程序运行时因 `数据/protocol_safe/B_query_records.csv` 相对路径不存在而报 `FileNotFoundError`，按失败处理。四者均未做 10 个训练种子平均。Code-AutoML 行分别使用 25 个（GPT-6 Sol）、34 个（DeepSeek）和 21 个（Claude Opus 5）B 内部特征，**没有使用任何外源 POI/行政中心特征**；与 44 维 Full Model 的特征集不同，不能把表中差异直接解释为模型能力结论。
 
 ### 7.2 扩展到大模型基线的成本与时间预算
 
@@ -904,6 +879,8 @@ py .audit_work/llm_exp/full_model_ext_b_ablation.py
 | GPT-6 Sol（B） | API | ¥1.10 | 128.77 s |
 | DeepSeek V4.1-Flash（A） | API | ¥0.78 峰 / ¥0.39 谷 | 31.78 s |
 | DeepSeek V4.1-Flash（B） | API | ¥1.13 峰 / ¥0.56 谷 | 29.88 s |
+| Claude Opus 5（A） | API | ¥0.45（$0.0631） | 108.72 s |
+| Claude Opus 5（B） | API | ¥0.28（$0.0383） | 69.87 s |
 | Qwen3.5-4B（A） | 本地 | ¥0（API；电费未计） | 36.26 s |
 | Qwen3.5-4B（B） | 本地 | ¥0（API；电费未计） | 89.11 s |
 
@@ -911,9 +888,9 @@ py .audit_work/llm_exp/full_model_ext_b_ablation.py
 
 > 直接打分块：时间按 16 并发、15 s/次（listwise）估算；实际受 RPM 限制，Batch 约 24 h。本地 8GB 9B 因 1.54 万 tokens 超显存不可行；4B 已实测（A test 3 个 query、rho=0、K=100 短名单）：listwise prompt 约 11,500 tokens、输出约 1,500 tokens，稳态 29.2–29.3 s/次（首次 189.4 s，含 72.4 s 加载），100/100 个候选解析成功；按 36,883 次外推约 300 h（12.5 天）、电费约 ¥16–20（91–120 W）。2B 已做 3 档短名单 benchmark（2,595 次，平均 19.1 秒/次），但精度不可用；生产口径未测。
 
-> 写程序块：均来自当前干净工具协议的最终成功生成记录，**不是预算值**。GPT-6 Sol、DeepSeek V4.1-Flash、Qwen3.5-4B 使用同一 A/B prompt、同一工具集合、无系统 prompt、`tool_choice=auto`、最多 16 轮工具调用、工具结果统一截断 6,500 chars、最多 10,000 output tokens、temperature 0；模型只通过工具读取数据，不能访问工作区或 test gold。表中 DeepSeek 费用按 API benchmark 的峰时/谷时价格计算，实际账单以账户为准；Qwen 为本地 4B，API 费用为 0，电费未计量。GPT-6 Sol 费用按输入 $2/M、输出 $10/M 计算。
+> 写程序块：均来自当前干净工具协议的最终成功生成记录，**不是预算值**。GPT-6 Sol、DeepSeek V4.1-Flash、Claude Opus 5、Qwen3.5-4B 使用同一 A/B prompt、同一工具集合、无系统 prompt、`tool_choice=auto`、最多 16 轮工具调用、工具结果统一截断 6,500 chars、最多 10,000 output tokens、temperature 0；模型只通过工具读取数据，不能访问工作区或 test gold。表中 DeepSeek 费用按 API benchmark 的峰时/谷时价格计算，实际账单以账户为准；Qwen 为本地 4B，API 费用为 0，电费未计量；Claude Opus 5 的费用按网关 `/api/log/token` 的实际 `quota` 记录（500,000 quota = US$1）：A 为 31,530 quota（$0.0631，约 ¥0.45），B 为 19,139 quota（$0.0383，约 ¥0.28），合计 $0.1013（约 ¥0.73）；费用日志见 `.audit_work/llm_exp/tool_generation/claude_opus5_codegen_cost.json`。另有工具调用/模型可用性验证 3,000 quota（约 ¥0.04），不计入写程序块。GPT-6 Sol 费用按输入 $2/M、输出 $10/M 计算。按表内口径，A+B 写程序 API 费用合计约 **¥4.68**（DeepSeek 谷时约 ¥3.72；不含验证费和本地电费）。
 >
-> 首轮 6,000-token 预算的尝试也已实际发生：GPT-6 Sol 合计 248.61 s、$0.289972；DeepSeek 合计 36.17 s、峰时 $0.291234 / 谷时 $0.145618（两个任务都在 16 轮工具调用后仍未输出代码）；Qwen 合计 238.15 s、API 费用 0（A 生成、B 截断）。连同首轮尝试的累计值见 `llm_work/CODEGEN_RUN_REPORT.md`。Qwen3.5-4B 的程序在任务A evaluation 中运行时报 `too many values to unpack`，在任务B中报 `FileNotFoundError`，因此表 7.1-1 和表 7.1-2 的 Qwen 行均按失败处理。任务A validation+test 的实际评估耗时：GPT-6 Sol 388.5 s，DeepSeek V4.1-Flash 642.9 s。任务B validation+test 的实际评估耗时：GPT-6 Sol 12,160.5 s，DeepSeek V4.1-Flash 4,914.7 s；评估均为本地运行，无额外 API 费用。`source_tools` 单页上限最终提高到 1,000,000 行，以适配 GPT-6 Sol 任务B程序对 28,101 行侧表的单次读取。
+> 首轮 6,000-token 预算的尝试也已实际发生：GPT-6 Sol 合计 248.61 s、$0.289972；DeepSeek 合计 36.17 s、峰时 $0.291234 / 谷时 $0.145618（两个任务都在 16 轮工具调用后仍未输出代码）；Qwen 合计 238.15 s、API 费用 0（A 生成、B 截断）。连同首轮尝试的累计值见 `llm_work/CODEGEN_RUN_REPORT.md`。Qwen3.5-4B 的程序在任务A evaluation 中运行时报 `too many values to unpack`，在任务B中报 `FileNotFoundError`，因此表 7.1-1 和表 7.1-2 的 Qwen 行均按失败处理。统一审计后，任务A validation+test 的四档处理时间合计：GPT-6 Sol 447.2 s，DeepSeek V4.1-Flash 1,095.3 s，Claude Opus 5 2,591.8 s；任务B：GPT-6 Sol 13,381.1 s，DeepSeek V4.1-Flash 4,512.4 s，Claude Opus 5 6,107.0 s（B 的四个 rho 多以并行作业运行，这些是各档处理时间之和）。评估均为本地运行，无额外 API 费用。`source_tools` 单页上限最终提高到 1,000,000 行，以适配 GPT-6 Sol 任务B程序对 28,101 行侧表的单次读取。
 
 ### 7.3 LLM 直接打分的计算方法
 
@@ -1014,43 +991,43 @@ K=5 的这一次调用约 1,095 input + 60 output tokens；K=100 约 15,400 inpu
 
 ### 7.4 Full Model 优于大模型基线的原因
 
-> 这里的“优于”限定在当前各任务协议：任务A的 Full Model 为 16 维（含 10 个外源特征），新 GPT-6 Sol / DeepSeek A 程序为 9/33 个内部特征且没有外源；任务B的 Full Model 主模型为 44 维（DeepSeek B 的 34 个内部特征 + 10 个外源特征），新 GPT-6 Sol / DeepSeek B 程序为 25/34 个内部特征且没有外源。它不是“Full Model 结构在任意特征条件下都强于所有 LLM”的通用结论。
+> 这里的“优于”限定在当前各任务协议：任务A的 Full Model 为 16 维（含 10 个外源特征），新 GPT-6 Sol / DeepSeek / Claude Opus 5 的 A 程序为 9/33/8 个内部特征且没有外源；任务B的 Full Model 主模型为 44 维（DeepSeek B 的 34 个内部特征 + 10 个外源特征），新 GPT-6 Sol / DeepSeek / Claude Opus 5 的 B 程序为 25/34/21 个内部特征且没有外源。它不是“Full Model 结构在任意特征条件下都强于所有 LLM”的通用结论。
 
-**（1）任务A：外源特征访问仍是主要差异。** Full Model 的 16 维中有 10 维来自外源 POI/行政资产：8 个 POI 组特征（`coords_available`、`coords_trust_both`、`poi_distance_m`、4 个距离分档、`poi_district_match`）和 2 个行政中心组特征（`admin_center_distance_m`、`admin_center_same`）。当前干净协议下，新 GPT-6 Sol / DeepSeek A 程序分别使用 9 / 33 个从允许源表构造的内部特征，没有上述 10 维外源特征；其 F1 为 96.49 / 62.52 / 26.40 / 1.91 和 96.40 / 63.03 / 26.10 / 10.12（rho=0/0.3/0.6/1.0），Full Model A 为 97.90 / 78.49 / 62.23 / 49.28。名称可用时二者接近，名称遮蔽后外源特征承担了 Full Model 的主要优势；这与旧 6 维隔离实验的方向一致。
+**（1）任务A：外源特征访问仍是主要差异。** Full Model 的 16 维中有 10 维来自外源 POI/行政资产：8 个 POI 组特征（`coords_available`、`coords_trust_both`、`poi_distance_m`、4 个距离分档、`poi_district_match`）和 2 个行政中心组特征（`admin_center_distance_m`、`admin_center_same`）。当前干净协议下，新 GPT-6 Sol / DeepSeek / Claude Opus 5 的 A 程序分别使用 9 / 33 / 8 个从允许源表构造的内部特征，没有上述 10 维外源特征；其 F1 为 96.49 / 62.52 / 26.40 / 1.91、97.49 / 62.91 / 26.80 / 8.29 和 97.38 / 63.13 / 26.94 / 16.58（rho=0/0.3/0.6/1.0），Full Model A 为 97.90 / 78.49 / 62.23 / 49.28。名称可用时二者接近，名称遮蔽后外源特征承担了 Full Model 的主要优势。
 
 **（2）任务A：Full Model 使用数值化、领域定制的特征和判别式 GBDT。** Full Model 不把 POI 距离、行政中心距离、距离分档、网格式匹配等证据序列化成文本 token，而是直接构造 16 维数值特征：树模型可以在“<100m / 100–300m / 300–1000m / ≥1000m”等阈值上切分，坐标不可用/不可信时有明确编码，训练样本再少也能稳定学到可解释的规则组合。新 A 程序虽然也使用内部结构字段，但没有 Full Model 的 10 维外源证据；名称遮蔽后，缺少这些输入的 GBDT 无法补回主要信号。
 
 **（3）LLM 直接打分缺少稳定的概率校准，且成本/时延高。** 即使直接打分 prompt 中已经包含由外源数据生成的“证据”行和 Full Model top-100 短名单，GPT-6 Sol 与 Qwen3.5-2B 仍出现大量常数输出（100 个候选同分），GPT-6 还有明显的 validation/test 落差；在表 7.1-1 第二块，Full Model 同短名单对照的 F1 为 97.62 / 77.88 / 57.91，DeepSeek 为 97.70 / 73.66 / 36.11*（rho=0.6 只有 50/432 test），GPT-6 Sol 为 68.51 / 31.35 / 10.26，Qwen3.5-2B 为 76.67 / 4.63 / 3.82。只有 rho=0 的 DeepSeek 与 Full Model 基本持平且略高；名称遮蔽后，LLM 直接打分的排序和阈值稳定性明显下降。
 
-**（4）工程成本与可复现性。** Full Model 全程本地训练/推理，无 API 费用、无外部服务时延，阈值和特征都可复现；GPT-6 Sol/DeepSeek API 调用有明确费用，Qwen3.5-2B 本地 3 档 benchmark 需要约 13.8 小时且精度不可用，GPT-6 直接打分还出现截断/常数输出。成本和时间不是最主要的科学原因，但它们决定了 Full Model 更容易迭代、复核和部署。
+**（4）工程成本与可复现性。** Full Model 全程本地训练/推理，无 API 费用、无外部服务时延，阈值和特征都可复现；GPT-6 Sol/DeepSeek/Claude API 调用有明确费用（Claude Opus 5 的 A+B 代码生成实际费用为 ¥0.73），Qwen3.5-2B 本地 3 档 benchmark 需要约 13.8 小时且精度不可用，GPT-6 直接打分还出现截断/常数输出。成本和时间不是最主要的科学原因，但它们决定了 Full Model 更容易迭代、复核和部署。
 
-**（5）任务难度分层：简单场景下，更强/更贵的模型可能只是成本负担。** 在 rho=0（名称可用）时，任务A的 Full Model 为 97.90，新 GPT-6 Sol / DeepSeek A 程序为 96.49 / 96.40；任务B的 44 维 Full Model 为 99.70，新 GPT-6 Sol / DeepSeek B 程序为 98.19 / 99.34。两个任务在名称可用时都已接近饱和，差异小于高遮蔽场景；此时更贵的 API 调用不一定带来成比例收益。名称遮蔽提高后，Full Model 的特征访问、结构字段和校准 GBDT 的优势才变得明显。因此不能把 rho=0 的简单场景结论外推到整个任务A/B，也不能据此断言“更贵的模型必然更强”。
+**（5）任务难度分层：简单场景下，更强/更贵的模型可能只是成本负担。** 在 rho=0（名称可用）时，任务A的 Full Model 为 97.90，新 GPT-6 Sol / DeepSeek / Claude A 程序为 96.49 / 97.49 / 97.38；任务B的 44 维 Full Model 为 99.70，新 GPT-6 Sol / DeepSeek / Claude B 程序为 98.19 / 99.39 / 99.10。两个任务在名称可用时都已接近饱和，差异小于高遮蔽场景；此时更贵的 API 调用不一定带来成比例收益。名称遮蔽提高后，Full Model 的特征访问、结构字段和校准 GBDT 的优势才变得明显。因此不能把 rho=0 的简单场景结论外推到整个任务A/B，也不能据此断言“更贵的模型必然更强”。
 
 **（6）结论的边界。** 上面解释的是**当前协议下的特征访问差异、特征工程差异和系统能力差异**，不是“Full Model 的模型结构天生强于所有大模型”：
 
 - 任务A的 Full Model 保留 10 个外源特征，新 A 程序没有外源；两者的差异不能全部归因于模型结构。
-- 任务B的新 44 维 Full Model 保留外源十维并使用 DS 的 34 个内部特征；新 B 程序使用 25/34 个内部特征但没有外源。两类比较都不是严格同特征对照。
+- 任务B的新 44 维 Full Model 保留外源十维并使用 DS 的 34 个内部特征；新 GPT-6 Sol / DeepSeek / Claude B 程序使用 25/34/21 个内部特征但没有外源。两类比较都不是严格同特征对照。
 - B 的 44 维扩展使用更多 B 源表内部字段，包括普查编号、用途、材料、排查情况/结果、维修资金、是否纳入、隐患面积、业务状态等；地址特征在 name 被遮蔽时同步置零，没有用 test 标签训练或选阈值。但其中一些字段可能成为地址或记录身份的代理，不能把 B 的高分解释为“模型已经学会通用匹配”。
-- Qwen3.5-4B 在 A/B 均运行失败；旧 22 维 B 结果、旧 6 维隔离实验和 GPT-25 实验保留为 legacy/对照，不是当前主结果。
+- Qwen3.5-4B 在 A/B 均运行失败，不作为有效结果。
 
-**（7）训练/推理协议正确、特征丰富度** 这是本次新增的主要结论：
+**（7）统一审计后的特征丰富度、外源特征与分类器对照。** 这是本次新增的主要结论：
 
 | 方法 | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
 |---|---:|---:|---:|---:|
 | Full Model（44维，DS-34内部 + 10外源） | **99.70** | **87.87** | **80.77** | **76.27** |
 | 同特征 LightGBM（34内部，无外源） | 99.69 | 82.05 | 72.80 | 69.90 |
-| 同特征 HGB（34内部，无外源，训练也遮蔽地址） | 99.70 | 82.06 | 72.79 | 69.93 |
+| DeepSeek B 程序（修复训练遮蔽与分页，34内部，无外源，HGB） | 99.39 | 81.21 | 71.80 | 69.04 |
 | GPT-6 Sol B 程序（25内部，无外源，HGB） | 98.19 | 76.88 | 58.19 | 47.24 |
-| DeepSeek B 程序（34内部，无外源，HGB） | 99.34 | 76.00 | 60.03 | 53.78 |
+| Claude Opus 5 B 程序（21内部，无外源，Logistic） | 99.10 | 76.41 | 62.78 | 60.30 |
 
-- **LightGBM 本身并未显示出对 HGB 的明显优势**：在相同 DS-34 内部特征、相同 B 训练对、相同 validation 阈值和 test 下，LightGBM（无外源）与 训练时也遮蔽地址的 HGB（无外源）几乎相同，F1 为 99.69/82.05/72.80/69.90 对 99.70/82.06/72.79/69.93。两者都是 GBDT，差异在舍入误差范围内。
-- **此前 LightGBM 看似更强，是因为 DeepSeek 生成的 B 代码训练阶段没有遮蔽地址**：DeepSeek B 程序的 `_train_model` 使用 `mask_name=False`，而推理阶段又按 rho 遮蔽地址，造成训练/推理分布不一致。把同一 DS-34 特征的 HGB 按正确协议在训练时也遮蔽地址后，F1 从 99.34/76.00/60.03/53.78 提升到 99.70/82.06/72.79/69.93，正好追平 LightGBM。GPT B 程序在训练阶段是有遮蔽的。因此这部分差距是**代码训练协议质量**差异，不是 LightGBM 库的优势。
-- **特征丰富度是主要来源**：Full Model 44 比同特征 HGB 34 多 10 个外源特征，F1 再高 **0.00 / 5.81 / 7.98 / 6.34**；相比旧 22 维，44 维在同样 LightGBM 下提升 **3.95 / 23.26 / 34.88 / 37.34** 个点。B 的训练行数没有增加，增加的是特征 schema、B 内部结构字段和 Full Model 的外源特征；因此“数据丰富度”更准确地说是**特征丰富度**，不是样本量。
+- **LightGBM 本身并未显示出对 HGB 的 16 点优势**：在相同 DS-34 内部特征、相同 B 训练对、相同 validation 阈值和 test 下，受控 HGB（训练/推理都遮蔽地址）为 99.70/82.06/72.79/69.93，LightGBM 为 99.69/82.05/72.80/69.90，两者几乎相同。直接重跑修复后的 DeepSeek B HGB 代码为 99.39/81.21/71.80/69.04，比同一特征下的 LightGBM 低约 0.3–0.9 个 F1 点；这个残差可能来自代码实现细节、阈值/特征处理差异，不能解释为此前观察到的 16 点库优势。
+- **此前的巨大差距主要来自 DeepSeek 代码只训练了首 1,000 对训练数据，而不是 LightGBM 比 HGB 强**：DeepSeek B 的 `_train_model` 使用 `limit=5000` 分页，但 `get_train_pairs` 单页上限是 1,000，代码因“返回不足 5,000 就结束”只保留了首 1,000 对（应为 78,880 对）；同时训练阶段还使用了 `mask_name=False`。修复分页和训练遮蔽后，DeepSeek B 直接重跑从原 99.34/76.00/60.03/53.78 提升到 99.39/81.21/71.80/69.04（rho=0/0.3/0.6/1.0）。GPT B 程序原本已按 1,000 行分页并遮蔽训练。这个差距是**训练协议/代码实现质量**差异，不是 LightGBM 库的优势。
+- **特征丰富度是主要来源**：Full Model 44 比同特征 HGB 34 多 10 个外源特征，F1 再高 **0.00 / 5.81 / 7.98 / 6.34**。B 的训练行数没有增加，增加的是特征 schema、B 内部结构字段和 Full Model 的外源特征；因此“数据丰富度”更准确地说是**特征丰富度**，不是样本量。
 - **结构字段是内部特征的主要增量**：去掉 DS 结构组（11 个特征）后，F1 在四档下降 0.48 / 11.08 / 17.62 / 16.77 个点；去掉 8 个 POI/坐标组特征后，高遮蔽下下降约 5.80 / 7.96 / 6.37 个点；去掉 2 个行政中心特征几乎不影响结果。由此看，B 的新优势主要来自内部结构字段和外源特征，而不是分类器实现。
-- **高遮蔽下的覆盖与命中更稳**：44 维 Full Model 在 rho=0.3/0.6/1.0 的覆盖率/正例命中率为 86.06%/86.01%、77.96%/77.87%、94.61%/94.61%，显著高于旧 22 维的 70.35%/69.37%、60.31%/58.04%、72.41%/49.87%（旧值仅作历史对照）。
-- **与 B 代码程序相比**：44 维 Full Model 比 GPT-6 Sol B 程序高 1.51 / 10.99 / 22.58 / 29.03 个 F1 点，比 DeepSeek B 程序高 0.36 / 11.87 / 20.74 / 22.49 个点。以 DeepSeek-34 为例，在 rho=1.0 时与代码的 22.49 点差距中，约 16.15 点来自代码训练阶段漏做地址遮蔽、约 6.34 点来自 Full Model 保留的 10 个外源特征；LightGBM/HGB 分类器差异可忽略。但这些代码程序没有外源特征，所以仍不是严格同特征对照。
+- **高遮蔽下的覆盖与命中更稳**：44 维 Full Model 在 rho=0.3/0.6/1.0 的覆盖率/正例命中率为 86.06%/86.01%、77.96%/77.87%、94.61%/94.61%。
+- **与 B 代码程序相比**：44 维 Full Model 比 GPT-6 Sol B 程序高 1.51 / 10.99 / 22.58 / 29.03 个 F1 点，比 Claude Opus 5 B 程序高 0.60 / 11.46 / 17.99 / 15.97 个点；修复训练分页和训练遮蔽后，DeepSeek B 程序与 Full Model 的差距为 **0.31 / 6.66 / 8.97 / 7.23** 个点（同特征受控 HGB 的对应差距为 0.00 / 5.81 / 7.98 / 6.34）。原 22.49 点差距中的约 15.26 点由 DeepSeek 代码的 1,000 对训练分页/训练遮蔽缺陷造成，修复后基本消失；剩余主要是 Full Model 的 10 个外源特征，另有不到 1 点的代码实现差异。GPT-6 Sol 和 Claude Opus 5 的程序分别只有 25/21 个内部特征且没有外源特征，因此仍不是严格同特征对照。
 
-因此，本章可以表述为：**在当前协议下，Full Model 的系统级优势主要来自任务A的 10 个外源特征、任务B升级后的 34 个内部结构字段 + 10 个外源特征，以及正确的训练/推理遮蔽协议和校准的判别式 GBDT。**LightGBM 与 HGB 都是 GBDT，本身没有显著高下；新 44 维 Full Model 的优势主要是特征丰富度与代码训练协议质量，而不是“LightGBM 库天生更强”。这个优势在名称遮蔽后的困难场景最大，但不是“Full Model 结构天生强于所有大模型”的通用结论，也不能把任务B的新 44 维结果与任务A的 16 维 Full Model 直接做绝对高低比较。
+因此，本章可以表述为：**统一审计并修复协议后，Full Model 的系统级优势主要来自任务A的 10 个外源特征、任务B升级后的 34 个内部结构字段 + 10 个外源特征，以及正确的训练/推理遮蔽和校准的判别式 GBDT。**LightGBM 与 HGB 都是 GBDT，本身没有显著高下；44 维 Full Model 相对于同内部特征 HGB 的主要优势是保留外源特征，相对于 GPT/Claude 代码程序还叠加了更丰富的内部特征 schema。原先 DeepSeek B 代码约 16 点的差距主要来自训练分页和训练遮蔽缺陷，已经通过统一审计修复，不能继续算作 LightGBM 或 Full Model 算法优势。这个优势在名称遮蔽后的困难场景最大，但不是“Full Model 结构天生强于所有大模型”的通用结论，也不能把任务B的新 44 维结果与任务A的 16 维 Full Model 直接做绝对高低比较。
 
 ## 8 代码结构
 
@@ -1072,7 +1049,7 @@ K=5 的这一次调用约 1,095 input + 60 output tokens；K=100 约 15,400 inpu
 | `er/candidate.py`、`er/candidate_pool.py` | 多通道候选召回与召回审计 |
 | `er/split.py` | 实体簇 split |
 | `er/mask.py`、`er/mask_sweep.py` | 名称遮蔽与候选池遮蔽实验 |
-| `er/features.py`、`er/training_data.py` | 统一记录视图编码器（`pair_features` / `encode_row` / `encode_pair`、旧 16/22 维、特征组开关）；A 的成对特征与分层负例 |
+| `er/features.py`、`er/training_data.py` | 统一记录视图编码器（`pair_features` / `encode_row` / `encode_pair`、A 16 维、特征组开关）；A 的成对特征与分层负例 |
 | `.audit_work/llm_exp/full_model_expanded_b.py` 等 | 当前 B 44 维主模型（DeepSeek-34 内部 + 10 外源）的特征扩展、训练、阈值与消融脚本 |
 | `er/experiments.py`、`er/lightgbm_model.py` | 成对模型、阈值与 LightGBM |
 | `er/full_data.py` | 旧版全库数据加载（兼容） |
@@ -1082,7 +1059,7 @@ K=5 的这一次调用约 1,095 input + 60 output tokens；K=100 约 15,400 inpu
 | `code/run_ditto_geo.py` | Ditto 输入注入 POI/行政地理证据的重训实验（表 7.1-1） |
 | `er/model.py`、`er/output.py` | 小样本基线打分与集合输出 |
 | `code/external/` | 外源资产重建：行政区划补全、区划表生成、复核清单、资产合并与命中率评估 |
-| `code/er/b_data.py` | 任务 B 数据适配：合并表读取、gold、同址簇 split、22 维成对特征 |
+| `code/er/b_data.py` | 任务 B 数据适配：合并表读取、gold、同址簇 split；B 主模型 44 维特征由扩展脚本处理 |
 | `code/build_b_assets.py` | 任务 B 实验资产生成（split / pairs / feature manifest） |
 | `code/merge_b_results.py` | 任务 B 主对比 / 消融表合并 |
 | `code/external/build_b_poi.py` | 任务 B 外源 POI 资产构建（征收处 / 奥格两侧地址地理编码） |
