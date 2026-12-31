@@ -2,7 +2,15 @@
 
 Date: 2026-12-28. Task B only.
 
-**Adopted outcome:** the DeepSeek-34 internal + 10 external variant (44
+**Attribution note:** the 34-dimensional B-side internal feature schema is the
+team's feature-engineering work: it was independently induced from B source
+columns using the same paired-feature construction method as the 12 added
+A-side features. “DeepSeek-34” in the historical tables below is a shorthand
+for the same schema, because the DeepSeek B generated program also implements
+these 34 internal features; it does not assign design authorship of the
+feature schema to DeepSeek.
+
+**Adopted outcome:** the B-34 internal + 10 external variant (44
 features) is now the main Task B Full Model. The original 22-dimensional
 Full Model, its ablation table, and the GPT-25 expansion are retained only as
 legacy/experimental references; README §6.2, §6.3, §6.4 and §7.1-2 use the 44
@@ -22,8 +30,7 @@ than the original B 22-dimensional Full Model?
 - **GPT-25 internal + 10 external (35 features)**: the 25 features computed by
   the GPT-6 Sol B program, plus the Full Model's ten external features.
   The old six internal base features were not added again.
-- **DeepSeek-34 internal + 10 external (44 features)**: the 34 features
-  computed by the DeepSeek V4.1-Flash B program, plus the same ten external
+- **B-34 internal + 10 external (44 features)**: the team-defined 34 B-side internal features (same schema used by the DeepSeek V4.1-Flash B program), plus the same ten external
   features. The old six internal base features were not added again.
 
 All internal features come from the two cleaned B side tables
@@ -52,20 +59,20 @@ The external features are not masked.
 |---|---:|---:|---:|---:|
 | Base22 (22) | 92.67 / 99.04 / 95.75 | 60.46 / 69.37 / 64.61 | 37.95 / 58.04 / 45.89 | 31.93 / 49.87 / 38.93 |
 | GPT-25 internal + 10 external (35) | 96.82 / 99.83 / 98.30 | 75.24 / 79.62 / 77.37 | 61.81 / 67.33 / 64.45 | 56.35 / 60.77 / 58.48 |
-| DeepSeek-34 internal + 10 external (44) | 99.40 / 100.00 / 99.70 | 89.82 / 86.01 / 87.87 | 83.90 / 77.87 / 80.77 | 63.88 / 94.61 / 76.27 |
+| B-34 internal + 10 external (44) | 99.40 / 100.00 / 99.70 | 89.82 / 86.01 / 87.87 | 83.90 / 77.87 / 80.77 | 63.88 / 94.61 / 76.27 |
 
 F1 gains over base22:
 
 | Feature set | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
 |---|---:|---:|---:|---:|
 | GPT-25 + external | +2.55 | +12.76 | +18.56 | +19.55 |
-| DeepSeek-34 + external | +3.95 | +23.26 | +34.88 | +37.34 |
+| B-34 + external | +3.95 | +23.26 | +34.88 | +37.34 |
 
 ## Interpretation
 
 1. Adding more internal B source fields improves the Full Model substantially,
    especially after name masking (rho=0.6/1.0).
-2. DeepSeek's 34-feature set plus external features is stronger than GPT's
+2. B-34 feature set plus external features is stronger than GPT's
    25-feature set plus external features at all four rho values.
 3. This does **not** mean 34 is the theoretical limit: it is one selected
    feature set. Full Model with nearly all legitimate B internal fields may
@@ -88,14 +95,14 @@ F1 gains over base22:
 Filled cells are F1 / coverage / positive-hit (%); E3 is the unchanged exact
 rule baseline. E4a removes the 11 DeepSeek features for the legacy six
 structure fields (year/floors/manager/builder/owner/status). E5 is the same
-DeepSeek-34 internal feature set with LightGBM and no external features.
+B-34 internal feature set with LightGBM and no external features.
 
 ## Feature richness vs LightGBM/HGB
 
-The DeepSeek B generated program used HGB on DS-34 with no external features,
+The DeepSeek B generated program used HGB on B-34 with no external features,
 but its `_train_model` used `mask_name=False` for training while inference
 masked addresses. GPT B masked training. A corrected HGB run was made on the
-same DS-34 features with address masking in training as well:
+same B-34 features with address masking in training as well:
 
 | Method | rho=0 | rho=0.3 | rho=0.6 | rho=1.0 |
 |---|---:|---:|---:|---:|
